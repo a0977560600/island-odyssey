@@ -41,21 +41,46 @@ export function createPlayer({ gender = 'girl' } = {}) {
   } else {
     body.add(ball(.16, hairC, .12, 1.86, .1, 1, .7, 1)); // 呆毛
   }
-  // 身體與衣物
-  body.add(capsule(.3, .34, topC, 0, .86, 0));
+  // 身體與衣物（材質獨立，衣櫃換裝可改色）
+  const topMesh = capsule(.3, .34, topC, 0, .86, 0); body.add(topMesh);
+  let skirtMesh = null;
   if (gender === 'girl') {
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(.42, .34, 24, 1, true), mat(bottomC));
-    skirt.position.y = .58; skirt.castShadow = true; body.add(skirt);
+    skirtMesh = new THREE.Mesh(new THREE.ConeGeometry(.42, .34, 24, 1, true), mat(bottomC));
+    skirtMesh.position.y = .58; skirtMesh.castShadow = true; body.add(skirtMesh);
+  }
+  // 帽子（換裝用，預設隱藏）
+  const hats = {};
+  { // 探險帽
+    const h = new THREE.Group(); h.position.y = 1.74;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(.52, .55, .07, 24), mat(0xffb340));
+    brim.castShadow = true; h.add(brim);
+    const crown = ball(.34, 0xffc95e, 0, .14, 0, 1, .72, 1); h.add(crown);
+    h.visible = false; body.add(h); hats.cap = h;
+  }
+  { // 森林葉帽
+    const h = new THREE.Group(); h.position.y = 1.78;
+    const leaf = ball(.4, 0x58b368, 0, .05, 0, 1.25, .42, 1.05); h.add(leaf);
+    h.add(ball(.12, 0xff7a9c, .3, .2, .18));
+    h.visible = false; body.add(h); hats.leaf = h;
+  }
+  { // 星光巫師帽
+    const h = new THREE.Group(); h.position.y = 1.72;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(.56, .6, .07, 24), mat(0x7a5af8));
+    brim.castShadow = true; h.add(brim);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(.36, .85, 24), mat(0x8a6fe8));
+    cone.position.set(.06, .45, 0); cone.rotation.z = -.16; cone.castShadow = true; h.add(cone);
+    h.add(ball(.09, 0xffd94d, .22, .86, 0));
+    h.visible = false; body.add(h); hats.star = h;
   }
   // 背包
   const pack = new THREE.Mesh(new THREE.BoxGeometry(.42, .5, .24), mat(0xffb340));
   pack.position.set(0, .92, -.34); pack.castShadow = true; body.add(pack);
   body.add(ball(.1, 0xffd94d, 0, 1.14, -.47));
   // 手臂（肩膀為軸心）
-  const arms = [];
+  const arms = [], sleeves = [];
   for (const s of [-1, 1]) {
     const pivot = new THREE.Group(); pivot.position.set(.34 * s, 1.06, 0);
-    pivot.add(capsule(.09, .3, topC, .05 * s, -.16, 0));
+    const sleeve = capsule(.09, .3, topC, .05 * s, -.16, 0); pivot.add(sleeve); sleeves.push(sleeve);
     pivot.add(ball(.09, skin, .07 * s, -.38, 0));
     pivot.rotation.z = .18 * s; body.add(pivot); arms.push(pivot);
   }
@@ -85,7 +110,22 @@ export function createPlayer({ gender = 'girl' } = {}) {
       body.rotation.x = 0;
     }
   }
-  return { group: g, body, setAnim };
+  // 衣櫃換裝：3 套以上衣服顏色 + 帽子
+  const OUTFITS = {
+    pink: { top: 0xff7a9c, bottom: 0xffd94d, hat: null },
+    adventure: { top: 0x3a86ff, bottom: 0xff9f45, hat: 'cap' },
+    forest: { top: 0x58b368, bottom: 0xfff3d6, hat: 'leaf' },
+    star: { top: 0x7a5af8, bottom: 0x9be7ff, hat: 'star' },
+  };
+  function setOutfit(id) {
+    const o = OUTFITS[id] || OUTFITS.pink;
+    topMesh.material = mat(o.top);
+    sleeves.forEach(m => m.material = mat(o.top));
+    if (skirtMesh) skirtMesh.material = mat(o.bottom);
+    for (const [k, h] of Object.entries(hats)) h.visible = o.hat === k;
+    return OUTFITS[id] ? id : 'pink';
+  }
+  return { group: g, body, setAnim, setOutfit, OUTFITS };
 }
 
 export function createNPC() {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createBase } from './scenes/base.js';
+import { createInterior, INTERIOR_ORIGIN } from './scenes/interior.js';
 import { createPlayer, createNPC } from './characters/player.js';
 import { createMohu } from './pets/mohu.js';
 import { createJoystick } from './ui/joystick.js';
@@ -7,7 +8,7 @@ import { loadSave, storeSave, exportSave, importSave, addRecord, gainXp, SAVE_VE
 
 const $ = id => document.getElementById(id);
 const save = loadSave();
-const params = new URLSearchParams(location.search);
+const params = new URLSearchParams(window.location.search);
 const AUTOTEST = params.get('autotest') === '1';
 
 // WebGL2 相容檢測
@@ -40,7 +41,25 @@ scene.add(sun);
 const base = createBase();
 scene.add(base.group);
 
+// 星光冒險基地小屋（村莊藍屋頂小屋）門口位置
+const BASE_DOOR = new THREE.Vector3(6.9, 0, -3.0);
+const doorRing = new THREE.Mesh(new THREE.TorusGeometry(.85, .09, 10, 32),
+  new THREE.MeshStandardMaterial({ color: 0x58b368, emissive: 0x35b558, emissiveIntensity: .9 }));
+doorRing.rotation.x = Math.PI / 2; doorRing.position.set(BASE_DOOR.x, .16, BASE_DOOR.z);
+scene.add(doorRing);
+const doorStar = new THREE.Mesh(new THREE.OctahedronGeometry(.3),
+  new THREE.MeshStandardMaterial({ color: 0xffd94d, emissive: 0xffb340, emissiveIntensity: 1.1 }));
+doorStar.position.set(7.8, 3.6, -4.7); scene.add(doorStar);
+
+const interior = createInterior();
+interior.group.visible = false;
+scene.add(interior.group);
+let location = 'village'; // village | base
+let villageReturn = null; // 進基地前的村莊位置，出門時回到原位置
+let interactLabel = '';
+
 const player = createPlayer({ gender: save.player.gender });
+player.setOutfit(save.player.outfit || 'pink');
 player.group.position.set(-2.4, 0, 8.6);
 player.group.rotation.y = .25;
 scene.add(player.group);
@@ -167,6 +186,7 @@ function showHome() {
   $('homeScreen').classList.remove('hidden');
   $('subjectScreen').classList.add('hidden');
   $('npcTag').classList.add('hidden');
+  $('baseTag').classList.add('hidden');
   applyMode();
   updateWorldControls();
   refreshHud();
@@ -183,7 +203,8 @@ function showWorld() {
   screen = 'world';
   $('homeScreen').classList.add('hidden');
   $('subjectScreen').classList.add('hidden');
-  $('npcTag').classList.remove('hidden');
+  $('npcTag').classList.toggle('hidden', location !== 'village');
+  $('baseTag').classList.toggle('hidden', location !== 'village');
   updateWorldControls();
 }
 function renderSubjectRow() {
@@ -206,7 +227,7 @@ function renderSubjectCards() {
 }
 $('btnSubjectBack').onclick = showHome;
 $('btnAllSubjects').onclick = showSubjects;
-$('btnHome').onclick = () => { cancelNav(); closePanel(); showHome(); };
+$('btnHome').onclick = () => { cancelNav(); closePanel(); if (location === 'base') exitBase(); showHome(); };
 
 // 模式切換（預設自動冒險）
 // 搖桿修復：只要在 3D 場景（world）且沒有面板開啟，左下搖桿永遠顯示，
@@ -216,8 +237,13 @@ function updateWorldControls() {
   const show = screen === 'world' && !panelOpen;
   $('joystick').classList.toggle('hidden', !show);
   $('btnInteract').classList.toggle('hidden', !show);
-  $('btnModeToggle').classList.toggle('hidden', !show);
+  $('btnModeToggle').classList.toggle('hidden', !show || location !== 'village');
+  $('btnExitBase').classList.toggle('hidden', !show || location !== 'base');
   $('hint').classList.toggle('hidden', !show);
+  if (show) refreshInteractLabel();
+  $('hint').textContent = location === 'base'
+    ? '左下搖桿移動・走近家具按大按鈕互動・右上出門冒險'
+    : '左下搖桿移動・拖曳畫面轉鏡頭・點墨狐或 NPC 互動';
   const free = save.settings.mode === 'free';
   $('btnModeToggle').textContent = free ? '🧭 自由探索' : '🤖 自動冒險';
   $('btnModeToggle').classList.toggle('free', free);
@@ -240,18 +266,28 @@ $('btnModeToggle').onclick = () => {
   else { setMode('free'); bubble('墨狐：自由探索模式，用左下搖桿自己走，推到底跑步！'); }
 };
 
+function feedMohu() {
+  if ((save.player.food || 0) < 1) {
+    toast('飼料不夠啦，先去完成任務練習賺飼料吧！');
+    bubble('墨狐：飼料不夠沒關係，我們去做任務賺飼料！');
+    return false;
+  }
+  save.player.food--; save.pet.hunger = Math.min(100, save.pet.hunger + 15);
+  save.pet.intimacy = Math.min(100, save.pet.intimacy + 2);
+  save.pet.mood = Math.min(100, save.pet.mood + 4);
+  addRecord(save, '餵墨狐吃飼料，親密度 +2'); persist(); mohu.hop();
+  toast('墨狐吃得好開心！親密度 +2');
+  bubble('墨狐：好好吃！謝謝你！');
+  return true;
+}
+
 // 首頁四功能
 document.querySelectorAll('[data-func]').forEach(b => b.onclick = () => {
   const f = b.dataset.func;
   if (f === 'pet') {
     openPanel(`<h2>🦊 我的寵物・墨狐</h2><p>三年級幼年型態<br>親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}<br>🍖 飼料庫存：${save.player.food || 0} 包（完成任務可以得到）</p>
       <button class="bigBtn" id="feedBtn">🍖 餵飼料</button><button class="bigBtn" id="playBtn">🎈 一起玩</button>`);
-    $('feedBtn').onclick = () => {
-      if ((save.player.food || 0) < 1) { toast('飼料不夠，先完成任務賺飼料吧！'); return; }
-      save.player.food--; save.pet.hunger = Math.min(100, save.pet.hunger + 15);
-      save.pet.intimacy = Math.min(100, save.pet.intimacy + 2);
-      addRecord(save, '餵墨狐吃飼料，親密度 +2'); persist(); mohu.hop(); toast('墨狐吃得好開心！');
-    };
+    $('feedBtn').onclick = () => { feedMohu(); };
     $('playBtn').onclick = () => { closePanel(); petInteract(); };
   } else if (f === 'bag') {
     openPanel(`<h2>🎒 背包</h2><p>🪙 金幣 ${save.player.coins}<br>⭐ 星星 ${save.player.stars}<br>🍖 飼料 ${save.player.food || 0} 包</p>
@@ -260,11 +296,139 @@ document.querySelectorAll('[data-func]').forEach(b => b.onclick = () => {
     openPanel(`<h2>📚 寵物圖鑑</h2><p>${SUBJECTS.map(s =>
       `${s.icon} ${s.name}・${s.pet}：${s.id === 'chinese' ? '✅ 已收集（陪伴中）' : '🔒 練習' + s.name + '慢慢收集'}`).join('<br>')}</p>`);
   } else {
-    openPanel(`<h2>🏡 星光冒險基地</h2><p>這裡是你的基地，可以休息、陪墨狐玩耍、看成長紀錄。房屋裝飾功能即將開放。</p>
-      <button class="bigBtn" id="baseRecord">📖 看成長紀錄</button>`);
-    $('baseRecord').onclick = showRecord;
+    enterBase(); // 首頁基地按鈕直接進小屋
   }
 });
+
+// ---------- 星光冒險基地小屋 ----------
+const OUTFIT_LIST = [
+  { id: 'pink', name: '🌸 粉紅冒險裝', desc: '粉紅上衣＋黃裙子' },
+  { id: 'adventure', name: '🧭 藍色探險裝', desc: '藍上衣＋探險帽' },
+  { id: 'forest', name: '🌿 森林綠裝', desc: '綠上衣＋葉子帽' },
+  { id: 'star', name: '⭐ 星光魔法裝', desc: '紫上衣＋星星巫師帽' },
+];
+function snapCamera() {
+  const dist = location === 'base' ? (innerWidth < innerHeight ? 13.5 : 10.5) : (innerWidth < innerHeight ? 12.5 : 10.5);
+  const pitch = camPitch;
+  const target = player.group.position.clone().add(new THREE.Vector3(0, location === 'base' ? 1.1 : 1.7, 0));
+  camera.position.set(
+    target.x - Math.sin(camYaw) * Math.cos(pitch) * dist,
+    target.y + Math.sin(pitch) * dist,
+    target.z - Math.cos(camYaw) * Math.cos(pitch) * dist);
+  camera.lookAt(target);
+}
+function enterBase() {
+  if (location === 'base') { showWorld(); return; }
+  cancelNav(); closePanel();
+  villageReturn = player.group.position.clone();
+  location = 'base';
+  base.group.visible = false; npc.group.visible = false; monster.visible = false;
+  doorRing.visible = false; doorStar.visible = false; pathGroup.clear();
+  interior.group.visible = true;
+  scene.background = new THREE.Color(0xffe3c2);
+  scene.fog = new THREE.Fog(0xffe3c2, 40, 110);
+  sun.castShadow = false;
+  player.group.position.copy(INTERIOR_ORIGIN).add(interior.entrance);
+  player.group.rotation.y = Math.PI; // 面向房間裡面
+  mohu.group.position.copy(player.group.position).add(new THREE.Vector3(1.3, 0, .6));
+  camYaw = Math.PI; camPitch = .5;
+  snapCamera();
+  showWorld();
+  bubble('墨狐：歡迎回家！這裡是我們的星光冒險基地。走近家具按大按鈕就可以互動喔！');
+  toast('🏡 進到星光冒險基地了！');
+}
+function exitBase() {
+  if (location !== 'base') return;
+  closePanel();
+  location = 'village';
+  interior.group.visible = false;
+  base.group.visible = true; npc.group.visible = true;
+  doorRing.visible = true; doorStar.visible = true;
+  scene.background = new THREE.Color(0x9fd8f0);
+  scene.fog = new THREE.Fog(0x9fd8f0, 55, 130);
+  sun.castShadow = !save.settings.lowPerf;
+  const back = villageReturn || BASE_DOOR.clone();
+  player.group.position.copy(back);
+  mohu.group.position.copy(back).add(new THREE.Vector3(1.2, 0, 1));
+  snapCamera();
+  showWorld();
+  bubble('墨狐：出門冒險囉！點開始今日冒險或科目島吧！');
+}
+$('btnExitBase').onclick = exitBase;
+
+function nearestBasePoint() {
+  if (location !== 'base') return null;
+  let best = null, bestD = 2.6;
+  for (const pt of interior.points) {
+    const wx = INTERIOR_ORIGIN.x + pt.x, wz = INTERIOR_ORIGIN.z + pt.z;
+    const d = Math.hypot(player.group.position.x - wx, player.group.position.z - wz);
+    if (d < bestD) { bestD = d; best = pt; }
+  }
+  return best;
+}
+function nearBaseDoor() {
+  return location === 'village' &&
+    player.group.position.distanceTo(BASE_DOOR) < 2.6;
+}
+function refreshInteractLabel() {
+  let label = '互動';
+  if (location === 'base') {
+    const pt = nearestBasePoint();
+    label = pt ? `${pt.icon} ${pt.label}` : '🦊 摸墨狐';
+  } else if (nearBaseDoor()) label = '🏡 進基地';
+  if (label !== interactLabel) { interactLabel = label; $('btnInteract').textContent = label; }
+}
+function baseInteract(pt) {
+  if (!pt) { petInteract(); return; }
+  if (pt.id === 'pet') {
+    const render = () => {
+      openPanel(`<h2>🦊 寵物休息區・墨狐</h2>
+        <p>親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}<br>🍖 飼料庫存：${save.player.food || 0} 包（完成任務練習可以賺飼料）</p>
+        <button class="bigBtn" id="baseFeed" style="font-size:20px;padding:15px 24px">🍖 餵墨狐</button>
+        <button class="bigBtn" id="basePet" style="font-size:20px;padding:15px 24px">💗 摸摸墨狐</button>`);
+      $('baseFeed').onclick = () => { if (feedMohu()) render(); };
+      $('basePet').onclick = () => { petInteract(); render(); };
+    };
+    render();
+  } else if (pt.id === 'wardrobe') {
+    const render = () => {
+      openPanel(`<h2>👗 衣櫃換裝</h2><p>選一套喜歡的衣服，馬上穿上並存檔。</p>` +
+        OUTFIT_LIST.map(o =>
+          `<button class="outfitBtn ${save.player.outfit === o.id ? 'wearing' : ''}" data-outfit="${o.id}">${o.name}　<small>${o.desc}</small>${save.player.outfit === o.id ? '　✅ 穿著中' : ''}</button>`).join(''));
+      document.querySelectorAll('[data-outfit]').forEach(b => b.onclick = () => {
+        save.player.outfit = player.setOutfit(b.dataset.outfit);
+        addRecord(save, `在基地衣櫃換上${OUTFIT_LIST.find(o => o.id === save.player.outfit).name}`);
+        persist(); mohu.hop(); toast('換好衣服了，真好看！');
+        bubble('墨狐：哇，新衣服好適合你！');
+        render();
+      });
+    };
+    render();
+  } else if (pt.id === 'trophy') {
+    const done = SUBJECTS.filter(s => questState(s) === 'done');
+    openPanel(`<h2>🏆 獎盃架・我的成就</h2>
+      <p>🧒 冒險等級 Lv.${save.player.level}　經驗 ${save.player.xp}/${save.player.level * 100}<br>
+      ⭐ 星星 ${save.player.stars}　🪙 金幣 ${save.player.coins}　🍖 飼料 ${save.player.food || 0}<br>
+      🦊 墨狐親密度 ${save.pet.intimacy}<br>
+      ✅ 已完成科目 ${done.length}/${SUBJECTS.length}${done.length ? '：' + done.map(s => s.icon + s.name).join('、') : '（完成第一個任務就會有獎盃喔）'}</p>`);
+  } else if (pt.id === 'artwork') {
+    const done = SUBJECTS.filter(s => questState(s) === 'done');
+    const rows = save.records.slice(0, 8).map(r =>
+      `<tr><td>${new Date(r.at).toLocaleDateString('zh-TW')}</td><td>${r.text}</td></tr>`).join('');
+    openPanel(`<h2>🖼️ 作品牆・冒險紀錄</h2>
+      <p>${done.length ? '已完成的任務作品：' + done.map(s => `${s.icon} ${s.name}「${s.title}」`).join('、') : '還沒有完成任務，去冒險完成第一幅作品吧！'}</p>
+      ${rows ? `<table class="rec">${rows}</table>` : ''}`);
+  } else if (pt.id === 'bed') {
+    save.pet.mood = Math.min(100, save.pet.mood + 30);
+    save.pet.hunger = Math.min(100, save.pet.hunger + 5);
+    addRecord(save, '在基地床上休息，心情恢復');
+    persist(); mohu.hop();
+    openPanel(`<h2>🛏️ 休息一下</h2><p>躺在溫暖的床上休息，墨狐也窩在旁邊。<br>💗 心情恢復了！現在心情 ${save.pet.mood}。</p>
+      <button class="bigBtn" id="bedDone" style="font-size:20px;padding:15px 24px">精神滿滿，繼續冒險</button>`);
+    $('bedDone').onclick = closePanel;
+    bubble('墨狐：休息好了，精神滿滿！');
+  }
+}
 
 // ---------- 自動導航（A* 網格尋路 + 發光路徑 + 抵達觸發） ----------
 const pathGroup = new THREE.Group();
@@ -335,6 +499,7 @@ function navigateTo(dest, subject, onArrive) {
 function startAdventure(subjectId) {
   const s = subjectById(subjectId) || todaySubject();
   closePanel();
+  if (location === 'base') exitBase();
   showWorld();
   applyMode();
   const dest = npc.group.position.clone().add(new THREE.Vector3(1.9, 0, 1.4));
@@ -476,7 +641,8 @@ const ray = new THREE.Raycaster();
 function tapAt(e) {
   const ndc = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hits = ray.intersectObjects([mohu.group, npc.group], true);
+  const targets = location === 'base' ? [mohu.group] : [mohu.group, npc.group];
+  const hits = ray.intersectObjects(targets, true);
   if (!hits.length) return;
   let o = hits[0].object;
   while (o.parent && o !== mohu.group && o !== npc.group) o = o.parent;
@@ -484,6 +650,8 @@ function tapAt(e) {
   else if (o === npc.group) startAdventure(todaySubject().id); // 點 NPC 自動導航前往
 }
 $('btnInteract').onclick = () => {
+  if (location === 'base') { baseInteract(nearestBasePoint()); return; }
+  if (nearBaseDoor()) { enterBase(); return; }
   const dNpc = player.group.position.distanceTo(npc.group.position);
   const dPet = player.group.position.distanceTo(mohu.group.position);
   if (dNpc < 4.5) startBattle(todaySubject());
@@ -509,11 +677,22 @@ const moveVec = new THREE.Vector3(), camTarget = new THREE.Vector3(), tmpV = new
 function movePlayer(dir, speed, dt) {
   player.group.position.addScaledVector(dir, speed * dt);
   const p = player.group.position;
-  const dCenter = Math.hypot(p.x, p.z);
-  if (dCenter > base.radius) { p.x *= base.radius / dCenter; p.z *= base.radius / dCenter; }
-  for (const c of base.colliders) {
-    const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
-    if (d < c.r && d > .001) { p.x = c.x + dx / d * c.r; p.z = c.z + dz / d * c.r; }
+  if (location === 'base') {
+    const b = interior.bounds;
+    p.x = THREE.MathUtils.clamp(p.x, INTERIOR_ORIGIN.x + b.minX, INTERIOR_ORIGIN.x + b.maxX);
+    p.z = THREE.MathUtils.clamp(p.z, INTERIOR_ORIGIN.z + b.minZ, INTERIOR_ORIGIN.z + b.maxZ);
+    for (const c of interior.colliders) {
+      const cx = INTERIOR_ORIGIN.x + c.x, cz = INTERIOR_ORIGIN.z + c.z;
+      const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz);
+      if (d < c.r && d > .001) { p.x = cx + dx / d * c.r; p.z = cz + dz / d * c.r; }
+    }
+  } else {
+    const dCenter = Math.hypot(p.x, p.z);
+    if (dCenter > base.radius) { p.x *= base.radius / dCenter; p.z *= base.radius / dCenter; }
+    for (const c of base.colliders) {
+      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
+      if (d < c.r && d > .001) { p.x = c.x + dx / d * c.r; p.z = c.z + dz / d * c.r; }
+    }
   }
   const targetRot = Math.atan2(dir.x, dir.z);
   let diff = targetRot - player.group.rotation.y;
@@ -588,7 +767,16 @@ function animate() {
   npc.mark.position.y = 2.35 + Math.sin(t * 3) * .14;
   npc.mark.rotation.y = t * 2.4;
   if (monster.visible) monster.position.y = Math.abs(Math.sin(t * 4)) * .16;
-  for (const a of base.animated) a.fn(t);
+  if (location === 'village') {
+    for (const a of base.animated) a.fn(t);
+    doorStar.rotation.y = t * 2;
+    doorStar.position.y = 3.6 + Math.sin(t * 2.4) * .16;
+    const pulse = 1 + Math.sin(t * 4) * .12;
+    doorRing.scale.set(pulse, pulse, 1);
+  } else {
+    for (const a of interior.animated) a.fn(t);
+  }
+  if (screen === 'world') refreshInteractLabel();
   pathGroup.children.forEach((d, i) => { d.position.y = .22 + Math.sin(t * 5 - i * .7) * .09; });
 
   if (skillAnim) {
@@ -598,18 +786,21 @@ function animate() {
     if (skillAnim.t >= 1) { skillAnim = null; skillBall.visible = false; }
   }
 
-  // NPC 頭頂標籤投影
-  if (screen === 'world') {
-    tmpV.copy(npc.group.position).add(new THREE.Vector3(0, 3.1, 0)).project(camera);
-    const tag = $('npcTag');
-    tag.style.left = `${Math.max(95, Math.min(innerWidth - 95, (tmpV.x * .5 + .5) * innerWidth))}px`;
-    tag.style.top = `${(-tmpV.y * .5 + .5) * innerHeight}px`;
-    tag.style.display = tmpV.z < 1 ? '' : 'none';
+  // NPC / 基地標籤投影
+  if (screen === 'world' && location === 'village') {
+    for (const [id, pos] of [['npcTag', npc.group.position], ['baseTag', BASE_DOOR]]) {
+      tmpV.copy(pos).add(new THREE.Vector3(0, id === 'npcTag' ? 3.1 : 4.4, 0)).project(camera);
+      const tag = $(id);
+      tag.style.left = `${Math.max(95, Math.min(innerWidth - 95, (tmpV.x * .5 + .5) * innerWidth))}px`;
+      tag.style.top = `${(-tmpV.y * .5 + .5) * innerHeight}px`;
+      tag.style.display = tmpV.z < 1 ? '' : 'none';
+    }
   }
 
-  const dist = screen === 'home' ? 15 : innerWidth < innerHeight ? 12.5 : 10.5;
+  const dist = screen === 'home' ? 15 : location === 'base' ? (innerWidth < innerHeight ? 13.5 : 10.5)
+    : innerWidth < innerHeight ? 12.5 : 10.5;
   const pitch = screen === 'home' ? .52 : camPitch;
-  camTarget.copy(player.group.position).add(new THREE.Vector3(0, screen === 'home' ? -2.2 : 1.7, 0));
+  camTarget.copy(player.group.position).add(new THREE.Vector3(0, screen === 'home' ? -2.2 : location === 'base' ? 1.1 : 1.7, 0));
   const desired = new THREE.Vector3(
     camTarget.x - Math.sin(camYaw) * Math.cos(pitch) * dist,
     camTarget.y + Math.sin(pitch) * dist,
@@ -626,14 +817,83 @@ function animate() {
 }
 animate();
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !AUTOTEST) {
+if ('serviceWorker' in navigator && window.location.protocol.startsWith('http') && !AUTOTEST) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 // 自動化測試掛鉤：?autotest=1 依序點開始→自動導航抵達→答題→獎勵存檔，結果寫入 DOM
 window.__odyssey = { player, mohu, save, startAdventure, showSubjects, showHome, navigateTo, findPath, SUBJECTS, THREE,
-  get navActive() { return !!nav; }, get screen() { return screen; } };
-if (AUTOTEST) {
+  enterBase, exitBase, feedMohu, joy, keys, nearestBasePoint, nearBaseDoor, BASE_DOOR,
+  get navActive() { return !!nav; }, get screen() { return screen; }, get location() { return location; } };
+if (params.get('autotest') === 'base-shot') {
+  setTimeout(() => {
+    save.player.food = 3; persist();
+    enterBase();
+    player.group.position.set(INTERIOR_ORIGIN.x - .6, 0, INTERIOR_ORIGIN.z + 2.2);
+    player.group.rotation.y = Math.PI + .5;
+    mohu.group.position.set(INTERIOR_ORIGIN.x + 1.4, 0, INTERIOR_ORIGIN.z + 2.6);
+    camYaw = Math.PI; camPitch = .46;
+    document.body.dataset.testResult = 'base-shot|location:' + location;
+  }, 700);
+} else if (params.get('autotest') === 'base') {
+  const steps = [];
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  (async () => {
+    await wait(700);
+    // 舊存檔升級相容：模擬 v3 存檔欄位
+    steps.push('save-version:' + save.version);
+    save.player.food = 1; save.pet.intimacy = 10; persist();
+    // 1) 走近小屋門口 -> 進基地按鈕
+    showWorld();
+    player.group.position.copy(BASE_DOOR);
+    await wait(250);
+    steps.push('door-label:' + $('btnInteract').textContent);
+    $('btnInteract').click();
+    await wait(250);
+    steps.push('location:' + location);
+    steps.push('joystick-visible:' + !$('joystick').classList.contains('hidden'));
+    steps.push('exit-visible:' + !$('btnExitBase').classList.contains('hidden'));
+    // 2) 室內搖桿/鍵盤移動
+    const z0 = player.group.position.z;
+    const joyEl = $('joystick'), jr = joyEl.getBoundingClientRect();
+    const cx = jr.left + jr.width / 2, cy = jr.top + jr.height / 2;
+    joyEl.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, clientX: cx, clientY: cy - 40, bubbles: true }));
+    joyEl.dispatchEvent(new PointerEvent('pointermove', { pointerId: 7, clientX: cx, clientY: cy - 44, bubbles: true }));
+    await wait(1600);
+    joyEl.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, clientX: cx, clientY: cy - 44, bubbles: true }));
+    steps.push('moved:' + (Math.abs(player.group.position.z - z0) > .5));
+    // 3) 寵物休息區餵食
+    player.group.position.set(INTERIOR_ORIGIN.x + 3.1, 0, INTERIOR_ORIGIN.z + 2.9);
+    await wait(700);
+    steps.push('pet-label:' + $('btnInteract').textContent);
+    $('btnInteract').click(); await wait(200);
+    $('baseFeed').click(); await wait(200);
+    steps.push('food-after-feed:' + save.player.food);
+    steps.push('intimacy:' + save.pet.intimacy);
+    // 飼料不足提示不懲罰
+    const coinsBefore = save.player.coins;
+    $('baseFeed').click(); await wait(200);
+    steps.push('no-food-no-penalty:' + (save.player.coins === coinsBefore && save.player.food === 0));
+    closePanel();
+    // 4) 衣櫃換裝存檔
+    player.group.position.set(INTERIOR_ORIGIN.x + 5.1, 0, INTERIOR_ORIGIN.z - 2.4);
+    await wait(700);
+    $('btnInteract').click(); await wait(200);
+    document.querySelector('[data-outfit="adventure"]').click(); await wait(200);
+    const stored = JSON.parse(localStorage.getItem('island-odyssey-save') || '{}');
+    steps.push('outfit-saved:' + (stored.player?.outfit || 'none'));
+    closePanel();
+    // 5) 出門回村莊原位置
+    $('btnExitBase').click(); await wait(250);
+    steps.push('back-location:' + location);
+    steps.push('back-at-door:' + (player.group.position.distanceTo(BASE_DOOR) < .6));
+    document.body.dataset.testResult = 'ok|' + steps.join('|');
+    document.title = 'AUTOTEST ' + document.body.dataset.testResult;
+  })().catch(e => {
+    document.body.dataset.testResult = 'error|' + steps.join('|') + '|' + e.message;
+    document.title = 'AUTOTEST ' + document.body.dataset.testResult;
+  });
+} else if (AUTOTEST) {
   localStorage.removeItem('island-odyssey-save');
   const steps = [];
   setTimeout(() => {

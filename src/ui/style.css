@@ -69,3 +69,10 @@ table.rec{width:100%;border-collapse:collapse;font-size:16px}table.rec td{paddin
 #btnModeToggle{position:absolute;z-index:4;right:22px;bottom:calc(156px + env(safe-area-inset-bottom));border:3px solid #fff;border-radius:999px;background:linear-gradient(180deg,#7ee08a,#35b558);color:#fff;font-weight:900;font-size:17px;padding:12px 16px;box-shadow:0 5px 12px rgba(0,0,0,.25);pointer-events:auto;cursor:pointer}
 #btnModeToggle.free{background:linear-gradient(180deg,#ffd94d,#ffb340);color:#5a3a00}
 #btnModeToggle:active{transform:scale(.96)}
+
+/* 星光冒險基地 */
+#baseTag{position:absolute;transform:translate(-50%,-100%);background:#fff;border:3px solid #58b368;border-radius:999px;padding:6px 14px;font-weight:900;font-size:16px;box-shadow:0 4px 12px rgba(0,0,0,.25);white-space:nowrap;pointer-events:none}
+#btnExitBase{position:absolute;z-index:4;right:22px;bottom:calc(156px + env(safe-area-inset-bottom));border:3px solid #fff;border-radius:999px;background:linear-gradient(180deg,#7ee08a,#35b558);color:#fff;font-weight:900;font-size:20px;padding:16px 22px;box-shadow:0 5px 12px rgba(0,0,0,.25);pointer-events:auto;cursor:pointer}
+#btnExitBase:active{transform:scale(.96)}
+.outfitBtn{display:block;width:100%;margin:10px 0;padding:16px;font-size:20px;font-weight:900;border:3px solid #bfe3f2;border-radius:16px;background:#eef8ff;cursor:pointer;color:#17324a;text-align:left}
+.outfitBtn.wearing{background:#d8f7dc;border-color:#58b368}

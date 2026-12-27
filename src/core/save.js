@@ -1,11 +1,11 @@
 // 存檔系統：localStorage 自動存檔 + 匯出/匯入 JSON + 版本管理
 export const SAVE_KEY = 'island-odyssey-save';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export function defaultSave() {
   return {
     version: SAVE_VERSION,
-    player: { name: '小冒險者', gender: 'girl', level: 1, xp: 0, coins: 0, stars: 0, food: 0 },
+    player: { name: '小冒險者', gender: 'girl', level: 1, xp: 0, coins: 0, stars: 0, food: 0, outfit: 'pink' },
     pet: { species: '墨狐', stage: 0, intimacy: 10, hunger: 80, mood: 80 },
     quests: { chinese01: 'available', math01: 'available', english01: 'available', nature01: 'available', social01: 'available', life01: 'available' },
     records: [],

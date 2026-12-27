@@ -13,7 +13,7 @@ html,body{margin:0;height:100%;overflow:hidden;font-family:"PingFang TC","Micros
 #petBubble{position:absolute;left:50%;bottom:calc(118px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:88vw;background:rgba(255,255,255,.94);border-radius:18px;padding:10px 16px;font-weight:700;font-size:17px;box-shadow:0 4px 14px rgba(0,0,0,.18);text-align:center}
 #joystick{position:absolute;z-index:4;left:22px;bottom:calc(26px + env(safe-area-inset-bottom));width:142px;height:142px;border-radius:50%;background:rgba(255,255,255,.28);border:3px solid rgba(255,255,255,.75);pointer-events:auto;touch-action:none}
 #stick{position:absolute;left:50%;top:50%;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ffd94d 60%,#ffb340);transform:translate(-50%,-50%);box-shadow:0 4px 10px rgba(0,0,0,.3)}
-#btnInteract{position:absolute;right:26px;bottom:calc(52px + env(safe-area-inset-bottom));width:92px;height:92px;border-radius:50%;font-size:20px;pointer-events:auto}
+#btnInteract{position:absolute;right:26px;bottom:calc(52px + env(safe-area-inset-bottom));width:96px;height:96px;border-radius:50%;font-size:17px;line-height:1.25;padding:8px;pointer-events:auto}
 #hint{position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:12px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.5);white-space:nowrap}
 #panel{position:fixed;inset:0;background:rgba(10,30,50,.45);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
 #panel.hidden,#toast.hidden,#fatal.hidden{display:none}
@@ -110,3 +110,29 @@ table.rec{width:100%;border-collapse:collapse;font-size:16px}table.rec td{paddin
 .skillHead{display:flex;justify-content:space-between;font-size:19px;font-weight:900;color:#17324a}
 .skillMeta{font-size:15px;font-weight:800;color:#456;margin-top:4px}
 .skillCard.weak .skillMeta{color:#d6455a}
+
+/* 村莊房子：寵物之家 / 購物中心 / 知識之門 */
+.facilityTag{position:absolute;transform:translate(-50%,-100%);background:#fff;border:3px solid #ff9f45;border-radius:999px;padding:6px 14px;font-weight:900;font-size:16px;box-shadow:0 4px 12px rgba(0,0,0,.25);white-space:nowrap;pointer-events:none}
+#shopTag{border-color:#58b368}#gateTag{border-color:#7a5af8}
+#islandBanner{position:absolute;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(255,253,244,.95);border:3px solid #7a5af8;border-radius:999px;padding:7px 18px;font-weight:900;font-size:18px;box-shadow:0 4px 12px rgba(0,0,0,.22);white-space:nowrap}
+#facilityRow{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+#facilityRow button{padding:8px 2px;font-size:24px;border:3px solid #fff;border-radius:18px;background:linear-gradient(180deg,#fff3d6,#ffe1a8);cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.18)}
+#facilityRow button span{display:block;font-size:17px;font-weight:900;color:#17324a}
+#btnReturnVillage{position:absolute;z-index:4;right:22px;bottom:calc(156px + env(safe-area-inset-bottom));border:3px solid #fff;border-radius:999px;background:linear-gradient(180deg,#b28dff,#7a5af8);color:#fff;font-weight:900;font-size:18px;padding:14px 20px;box-shadow:0 5px 12px rgba(0,0,0,.25);pointer-events:auto;cursor:pointer}
+.petCard,.shopCard{background:#fff;border:3px solid #e3edf3;border-radius:18px;padding:12px 14px;margin:10px 0}
+.petCard.owned{border-color:#58b368;background:#f4fff6}
+.petHead{display:flex;justify-content:space-between;align-items:baseline;font-size:20px;font-weight:900;color:#17324a}
+.expBar{height:16px;background:#e3edf3;border-radius:10px;overflow:hidden;margin:5px 0}
+.expBar i{display:block;height:100%;background:linear-gradient(90deg,#ffb340,#ff7a59);transition:width .4s}
+.petMeta{font-size:16px;font-weight:800;color:#456;line-height:1.55}
+.evolveBtn{background:linear-gradient(180deg,#b28dff,#7a5af8)!important;color:#fff!important}
+.shopGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.shopCard{text-align:center;margin:0}
+.shopCard .icon{font-size:40px}.shopCard .name{font-size:19px;font-weight:900;color:#17324a}
+.shopCard .desc{font-size:14px;font-weight:700;color:#678;min-height:38px}
+.buyBtn{width:100%;margin-top:7px;padding:13px 6px;font-size:18px;font-weight:900;border:none;border-radius:14px;background:linear-gradient(180deg,#ffd94d,#ffb340);color:#5a3a00;cursor:pointer}
+.buyBtn:disabled{opacity:.45}
+.balanceBar{font-size:20px;font-weight:900;background:#fff6d9;border:3px solid #ffd94d;border-radius:16px;padding:10px 14px;text-align:center}
+.gateGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.gateBtn{border:4px solid #fff;border-radius:20px;padding:15px 8px;font-size:22px;font-weight:900;color:#17324a;cursor:pointer;box-shadow:0 5px 14px rgba(0,0,0,.18)}
+.gateBtn small{display:block;font-size:14px;font-weight:800;opacity:.8;margin-top:3px}

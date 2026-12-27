@@ -80,7 +80,34 @@ export function createBase() {
     f.castShadow = false; g.add(f);
   }
   for (const [x, z] of [[-3, 5.5], [3, 5.5], [-3, 11], [3, 11], [-7, -2], [7, -2]]) g.add(lamp(x, z));
-  // 傳送門（通往國語島，下一階段開放）
+  // 知識之門：發光拱門 + 巨型打開的書本造型（選科目前往冒險島）
+  // 兩側書本柱：書脊 + 書頁
+  for (const s of [-1, 1]) {
+    const book = new THREE.Group(); book.position.set(2.9 * s, 0, 15.2); book.rotation.y = -.28 * s;
+    book.add(mesh(new THREE.BoxGeometry(1.15, 3.6, .55), s < 0 ? 0xe2607a : 0x3a86ff, 0, 1.8, 0));
+    book.add(mesh(new THREE.BoxGeometry(.92, 3.25, .62), 0xfff8e6, .1 * s, 1.8, 0));
+    for (let i = 0; i < 5; i++) book.add(mesh(new THREE.BoxGeometry(.7, .07, .66), 0x9db8c9, .1 * s, .8 + i * .55, 0));
+    g.add(book); colliders.push({ x: 2.9 * s, z: 15.2, r: 1 });
+  }
+  // 門頂打開的書：左右書頁 + 中央星光寶石
+  for (const s of [-1, 1]) {
+    const page = mesh(new THREE.BoxGeometry(2.3, .16, 1.5), 0xfff8e6, 1.08 * s, 4.95, 15.2, .6);
+    page.rotation.z = .3 * s; g.add(page);
+    const cover = mesh(new THREE.BoxGeometry(2.45, .12, 1.65), 0x7a5af8, 1.1 * s, 4.82, 15.2, .6);
+    cover.rotation.z = .3 * s; g.add(cover);
+  }
+  const gateGem = mesh(new THREE.OctahedronGeometry(.5), 0xffd94d, 0, 5.6, 15.2, .15);
+  gateGem.material.emissive = new THREE.Color(0xffb340); gateGem.material.emissiveIntensity = 1.3;
+  g.add(gateGem);
+  animated.push({ o: gateGem, fn: t => { gateGem.rotation.y = t * 1.6; gateGem.position.y = 5.6 + Math.sin(t * 2) * .16; } });
+  // 寵物之家（左橘屋）與購物中心（右綠屋）屋頂招牌星
+  for (const [x, z, c] of [[-10.5, 2.5, 0xff9f45], [10.5, 2.5, 0x58b368]]) {
+    const sign = mesh(new THREE.OctahedronGeometry(.55), c, x, 5.1, z, .25);
+    sign.material.emissive = new THREE.Color(c); sign.material.emissiveIntensity = .8;
+    g.add(sign);
+    animated.push({ o: sign, fn: t => { sign.rotation.y = t * 1.4; sign.position.y = 5.1 + Math.sin(t * 2.2 + x) * .15; } });
+  }
+  // 知識之門傳送環
   const portal = new THREE.Group(); portal.position.set(0, 0, 15.2);
   const ring = mesh(new THREE.TorusGeometry(1.9, .22, 14, 40), 0xffd94d, 0, 2.3, 0, .3);
   ring.material.emissive = new THREE.Color(0xffb340); ring.material.emissiveIntensity = .7;

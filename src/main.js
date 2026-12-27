@@ -51,6 +51,21 @@ const doorStar = new THREE.Mesh(new THREE.OctahedronGeometry(.3),
   new THREE.MeshStandardMaterial({ color: 0xffd94d, emissive: 0xffb340, emissiveIntensity: 1.1 }));
 doorStar.position.set(7.8, 3.6, -4.7); scene.add(doorStar);
 
+// 村莊房子功能點：寵物之家（左橘屋）/ 購物中心（右綠屋）/ 知識之門（南邊書本拱門）
+const FACILITIES = {
+  petHome: { id: 'petHome', name: '寵物之家', icon: '🦊', point: new THREE.Vector3(-8.3, 0, 3.6), tagPos: new THREE.Vector3(-10.5, 0, 2.5), color: 0xff9f45 },
+  shop: { id: 'shop', name: '購物中心', icon: '🛒', point: new THREE.Vector3(8.3, 0, 3.6), tagPos: new THREE.Vector3(10.5, 0, 2.5), color: 0x58b368 },
+  gate: { id: 'gate', name: '知識之門', icon: '📖', point: new THREE.Vector3(0, 0, 12.9), tagPos: new THREE.Vector3(0, 0, 15.2), color: 0x7a5af8 },
+};
+const facilityRings = [];
+for (const fac of Object.values(FACILITIES)) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.85, .09, 10, 32),
+    new THREE.MeshStandardMaterial({ color: fac.color, emissive: fac.color, emissiveIntensity: .9 }));
+  ring.rotation.x = Math.PI / 2; ring.position.set(fac.point.x, .16, fac.point.z);
+  scene.add(ring); facilityRings.push(ring);
+}
+let currentIsland = null; // 知識之門前往的科目島（null=村莊）
+
 const interior = createInterior();
 interior.group.visible = false;
 scene.add(interior.group);
@@ -225,8 +240,31 @@ function recordAnswer(s, qIndex, isCorrect) {
   save.stats[s.id] = save.stats[s.id] || {};
   const st = save.stats[s.id][topic] || { attempts: 0, correct: 0 };
   st.attempts += 1;
-  if (isCorrect) st.correct += 1;
+  if (isCorrect) { st.correct += 1; addSubjectXp(s, 10); } // 經驗=能力累積：答對 +10%
   save.stats[s.id][topic] = st;
+}
+
+// ---------- 各科經驗（能力累積）/ 寵物 / 進化核心 ----------
+const PET_FOUNDATION_XP = 30; // 獲得夥伴的基礎門檻：該科經驗達 30%
+const subjectXpOf = s => Math.min(100, Math.max(0, Math.round(Number(save.subjectXp?.[s.id])) || 0));
+function addSubjectXp(s, n) {
+  save.subjectXp = save.subjectXp || {};
+  save.subjectXp[s.id] = Math.min(100, subjectXpOf(s) + n);
+  return save.subjectXp[s.id];
+}
+const petOwned = s => !!save.petsOwned?.[s.id];
+const petStageOf = s => Math.min(3, Math.max(0, Math.round(Number(save.petStages?.[s.id])) || 0));
+const coresOf = s => Math.max(0, Math.round(Number(save.cores?.[s.id])) || 0);
+const foundationMet = s => subjectXpOf(s) >= PET_FOUNDATION_XP || questState(s) === 'done';
+// 進化條件：該科經驗 100% ＋ 擁有進化核心（總考驗通關），缺一不可
+function evolveCheck(s) {
+  const xp = subjectXpOf(s), core = coresOf(s), stage = petStageOf(s);
+  const missing = [];
+  if (!petOwned(s)) missing.push(`還沒有${s.pet}夥伴`);
+  if (stage >= 3) missing.push('已經是完全體');
+  if (xp < 100) missing.push(`${s.name}經驗還差 ${100 - xp}%（目前 ${xp}%）`);
+  if (core < 1) missing.push(`還沒有${s.name}進化核心（通過${s.name}總考驗獲得）`);
+  return { ok: missing.length === 0, xp, core, stage, missing };
 }
 
 // ---------- HUD / 共用 ----------
@@ -263,6 +301,7 @@ function showHome() {
   $('subjectScreen').classList.add('hidden');
   $('npcTag').classList.add('hidden');
   $('baseTag').classList.add('hidden');
+  for (const id of ['petHomeTag', 'shopTag', 'gateTag']) $(id).classList.add('hidden');
   applyMode();
   updateWorldControls();
   refreshHud();
@@ -281,6 +320,7 @@ function showWorld() {
   $('subjectScreen').classList.add('hidden');
   $('npcTag').classList.toggle('hidden', location !== 'village');
   $('baseTag').classList.toggle('hidden', location !== 'village');
+  for (const id of ['petHomeTag', 'shopTag', 'gateTag']) $(id).classList.toggle('hidden', location !== 'village');
   updateWorldControls();
 }
 function renderSubjectRow() {
@@ -297,7 +337,7 @@ function renderSubjectCards() {
       <div class="pet">${s.island}<br>夥伴：${s.pet}</div>
       <div class="rec">今日推薦：${s.title}</div>
       <div class="bar"><i style="width:${progressOf(s)}%"></i></div>
-      <div class="pet">進度 ${progressOf(s)}%</div>
+      <div class="pet">進度 ${progressOf(s)}%・${s.name}經驗 ${subjectXpOf(s)}%</div>
     </button>`).join('');
   document.querySelectorAll('[data-card]').forEach(b => b.onclick = () => startAdventure(b.dataset.card));
 }
@@ -315,6 +355,7 @@ function updateWorldControls() {
   $('btnInteract').classList.toggle('hidden', !show);
   $('btnModeToggle').classList.toggle('hidden', !show || location !== 'village');
   $('btnExitBase').classList.toggle('hidden', !show || location !== 'base');
+  $('btnReturnVillage').classList.toggle('hidden', !show || location !== 'village' || !currentIsland);
   $('hint').classList.toggle('hidden', !show);
   if (show) refreshInteractLabel();
   $('hint').textContent = location === 'base'
@@ -361,16 +402,24 @@ function feedMohu() {
 document.querySelectorAll('[data-func]').forEach(b => b.onclick = () => {
   const f = b.dataset.func;
   if (f === 'pet') {
-    openPanel(`<h2>🦊 我的寵物・墨狐</h2><p>三年級幼年型態<br>親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}<br>🍖 飼料庫存：${save.player.food || 0} 包（完成任務可以得到）</p>
-      <button class="bigBtn" id="feedBtn">🍖 餵飼料</button><button class="bigBtn" id="playBtn">🎈 一起玩</button>`);
+    openPanel(`<h2>🦊 我的寵物・墨狐</h2><p>${PET_STAGES[petStageOf(subjectById('chinese'))]}<br>親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}<br>🍖 飼料庫存：${save.player.food || 0} 包（完成任務可以得到）</p>
+      <button class="bigBtn" id="feedBtn">🍖 餵飼料</button><button class="bigBtn" id="playBtn">🎈 一起玩</button>
+      <button class="bigBtn" id="goPetHome">🏠 去寵物之家</button>`);
     $('feedBtn').onclick = () => { feedMohu(); };
     $('playBtn').onclick = () => { closePanel(); petInteract(); };
+    $('goPetHome').onclick = () => goFacility('petHome');
   } else if (f === 'bag') {
     openPanel(`<h2>🎒 背包</h2><p>🪙 金幣 ${save.player.coins}<br>⭐ 星星 ${save.player.stars}<br>🍖 飼料 ${save.player.food || 0} 包</p>
-      <p>完成科目任務可以賺金幣和飼料，商店即將開放。</p>`);
+      <p>🛋️ 家具裝飾：${save.inventory.furniture.length ? save.inventory.furniture.join('、') : '還沒有，去購物中心看看'}<br>
+      🎟️ 現實獎勵券：${save.inventory.vouchers.length ? save.inventory.vouchers.join('、') : '還沒有'}${save.inventory.pendingVouchers.length ? `<br>⏳ 待家長核准：${save.inventory.pendingVouchers.join('、')}` : ''}<br>
+      💎 進化核心：${SUBJECTS.filter(x => coresOf(x) > 0).map(x => `${x.name}核心 x${coresOf(x)}`).join('、') || '還沒有，通過科目總考驗獲得'}</p>
+      <button class="bigBtn" id="goShop">🛒 去購物中心</button>`);
+    $('goShop').onclick = () => goFacility('shop');
   } else if (f === 'dex') {
     openPanel(`<h2>📚 寵物圖鑑</h2><p>${SUBJECTS.map(s =>
-      `${s.icon} ${s.name}・${s.pet}：${s.id === 'chinese' ? '✅ 已收集（陪伴中）' : '🔒 練習' + s.name + '慢慢收集'}`).join('<br>')}</p>`);
+      `${s.icon} ${s.name}・${s.pet}：${petOwned(s) ? `✅ 已收集（${PET_STAGES[petStageOf(s)]}）` : `🔒 ${s.name}經驗 ${subjectXpOf(s)}%/${PET_FOUNDATION_XP}% 基礎門檻`}・💎核心 ${coresOf(s)}`).join('<br>')}</p>
+      <button class="bigBtn" id="dexPetHome">🦊 去寵物之家</button>`);
+    $('dexPetHome').onclick = () => goFacility('petHome');
   } else {
     enterBase(); // 首頁基地按鈕直接進小屋
   }
@@ -400,6 +449,7 @@ function enterBase() {
   location = 'base';
   base.group.visible = false; npc.group.visible = false; monster.visible = false;
   doorRing.visible = false; doorStar.visible = false; pathGroup.clear();
+  facilityRings.forEach(r => r.visible = false);
   interior.group.visible = true;
   scene.background = new THREE.Color(0xffe3c2);
   scene.fog = new THREE.Fog(0xffe3c2, 40, 110);
@@ -420,6 +470,7 @@ function exitBase() {
   interior.group.visible = false;
   base.group.visible = true; npc.group.visible = true;
   doorRing.visible = true; doorStar.visible = true;
+  facilityRings.forEach(r => r.visible = true);
   scene.background = new THREE.Color(0x9fd8f0);
   scene.fog = new THREE.Fog(0x9fd8f0, 55, 130);
   sun.castShadow = !save.settings.lowPerf;
@@ -446,12 +497,22 @@ function nearBaseDoor() {
   return location === 'village' &&
     player.group.position.distanceTo(BASE_DOOR) < 2.6;
 }
+function nearestFacility() {
+  if (location !== 'village') return null;
+  let best = null, bestD = 2.9;
+  for (const fac of Object.values(FACILITIES)) {
+    const d = player.group.position.distanceTo(fac.point);
+    if (d < bestD) { bestD = d; best = fac; }
+  }
+  return best;
+}
 function refreshInteractLabel() {
   let label = '互動';
   if (location === 'base') {
     const pt = nearestBasePoint();
     label = pt ? `${pt.icon} ${pt.label}` : '🦊 摸墨狐';
   } else if (nearBaseDoor()) label = '🏡 進基地';
+  else { const fac = nearestFacility(); if (fac) label = `${fac.icon} ${fac.name}`; }
   if (label !== interactLabel) { interactLabel = label; $('btnInteract').textContent = label; }
 }
 function baseInteract(pt) {
@@ -638,6 +699,7 @@ function finishBattle(s) {
   save.player.coins += r.coins; save.player.stars += r.stars;
   save.player.food = (save.player.food || 0) + r.food;
   save.pet.intimacy = Math.min(100, save.pet.intimacy + 5);
+  addSubjectXp(s, 25); // 經驗=各科能力累積：完成任務 +25%（答對另 +10%/題）
   const leveled = gainXp(save, r.xp);
   addRecord(save, `完成${s.name}任務「${s.title}」，獲得 ${r.xp} 經驗、${r.coins} 金幣、${r.food} 飼料`);
   if (leveled) addRecord(save, `冒險等級提升到 Lv.${save.player.level}`);
@@ -645,7 +707,7 @@ function finishBattle(s) {
   bubble('墨狐：打贏了！我們變強了！');
   const next = todaySubject();
   openPanel(`<h2>🎉 任務完成！</h2>
-    <p>獲得 <b>${r.xp} 經驗</b>、<b>${r.coins} 金幣</b>、<b>${r.stars} 星星</b>、<b>${r.food} 飼料</b>，墨狐親密度 +5。${leveled ? `<br>⭐ 升級了！現在是 Lv.${save.player.level}` : ''}${first ? '' : '<br>（複習完成，獎勵照樣給你）'}</p>
+    <p>獲得 <b>${r.xp} 經驗</b>、<b>${r.coins} 金幣</b>、<b>${r.stars} 星星</b>、<b>${r.food} 飼料</b>，墨狐親密度 +5。<br>📈 ${s.name}經驗累積到 <b>${subjectXpOf(s)}%</b>（100%＋進化核心可以讓${s.pet}進化）${leveled ? `<br>⭐ 升級了！現在是 Lv.${save.player.level}` : ''}${first ? '' : '<br>（複習完成，獎勵照樣給你）'}</p>
     <button class="bigBtn" id="btnNext" style="font-size:20px;padding:15px 24px">▶ 下一關：${next.name}・${next.title}</button>
     <button class="bigBtn" id="btnBackHome" style="font-size:20px;padding:15px 24px">🏠 回首頁</button>`);
   $('btnNext').onclick = () => startAdventure(next.id);
@@ -665,6 +727,9 @@ function subjectProgressHtml(s) {
   const m = subjectMastery(s);
   return `
     <div class="gradeNow">${s.icon} ${s.name}　🎒 目前年級：<b>${gradeName()}</b></div>
+    <div class="subjProg"><span>📈 ${s.name}經驗（能力累積）</span><b>${subjectXpOf(s)}%</b></div>
+    <div class="expBar"><i style="width:${subjectXpOf(s)}%"></i></div>
+    <div class="petMeta">🦊 夥伴${s.pet}：${petOwned(s) ? PET_STAGES[petStageOf(s)] : '尚未獲得'}　💎 進化核心 ${coresOf(s)}　進化條件：經驗100%＋核心（${evolveCheck(s).ok ? '✅ 已齊備，去寵物之家進化！' : '還缺：' + evolveCheck(s).missing.join('、')}）</div>
     <div class="subjProg"><span>任務完成</span><b>${progressOf(s)}%</b></div>
     <div class="subjBar"><i style="width:${progressOf(s)}%;background:${s.color}"></i></div>
     <div class="masteryRow"><span>🎯 整體熟練度 ${m.pct}%</span><small>已測技能 ${m.assessed}/${m.total}</small></div>
@@ -758,6 +823,250 @@ $('btnLow').onclick = () => {
   toast(save.settings.lowPerf ? '低效能模式開啟，重新整理後生效' : '低效能模式關閉，重新整理後生效');
 };
 
+// ---------- 村莊房子：寵物之家 / 購物中心 / 知識之門 ----------
+function goFacility(id) {
+  const fac = FACILITIES[id];
+  closePanel();
+  if (location === 'base') exitBase();
+  showWorld(); applyMode();
+  if (player.group.position.distanceTo(fac.point) < 1.4) { openFacility(id); return; }
+  navigateTo(fac.point.clone(), { name: fac.name }, () => openFacility(id));
+  bubble(`墨狐：跟著發光的路，我們去${fac.name}！`);
+}
+function openFacility(id) {
+  cancelNav();
+  if (id === 'petHome') showPetHome();
+  else if (id === 'shop') showShop();
+  else if (id === 'gate') showGate();
+}
+document.querySelectorAll('[data-facility]').forEach(b => b.onclick = () => goFacility(b.dataset.facility));
+
+// 通用考驗答題（基礎考驗 / 總考驗）：答錯有提示可重試，不扣金幣不懲罰
+function runChallenge(s, mode, onPass) {
+  const need = mode === 'grand' ? s.questions.length : Math.ceil(s.questions.length * 2 / 3);
+  let idx = 0, firstCorrect = 0;
+  const firstTry = new Set();
+  const render = () => {
+    const item = s.questions[idx];
+    openPanel(`<h2>${mode === 'grand' ? '💎' : '🌱'} ${s.name}${mode === 'grand' ? '總考驗' : '基礎考驗'}（第 ${idx + 1}/${s.questions.length} 題）</h2>
+      <p>${mode === 'grand'
+        ? `全部答對（第一次就答對）就能拿到<b>${s.name}進化核心</b>！答錯沒關係，有提示可以再試。`
+        : `第一次答對 ${need} 題以上，就確認你有${s.name}基礎，${s.pet}會成為你的夥伴！`}</p>
+      <p><b>${item.q}</b></p><div id="opts"></div><p id="qHint"></p>`);
+    const box = $('opts');
+    item.options.forEach((opt, i) => {
+      const b = document.createElement('button');
+      b.className = 'opt'; b.textContent = opt;
+      b.onclick = () => {
+        if (!firstTry.has(idx)) {
+          firstTry.add(idx);
+          recordAnswer(s, idx, i === item.answer);
+          if (i === item.answer) firstCorrect++;
+        }
+        if (i === item.answer) {
+          b.classList.add('right'); mohu.hop();
+          setTimeout(() => {
+            idx++;
+            if (idx < s.questions.length) render();
+            else if (firstCorrect >= need) onPass(firstCorrect);
+            else {
+              persist();
+              openPanel(`<h2>💪 差一點點！</h2><p>這次第一次答對 ${firstCorrect}/${s.questions.length} 題，需要 ${need} 題。
+                沒關係，不扣任何東西。先去知識之門練${s.name}累積經驗，再回來挑戰！</p>
+                <button class="bigBtn" id="chRetry">🔁 再挑戰一次</button>
+                <button class="bigBtn" id="chBack">🦊 回寵物之家</button>`);
+              $('chRetry').onclick = () => runChallenge(s, mode, onPass);
+              $('chBack').onclick = showPetHome;
+            }
+          }, params.get('autotest') ? 60 : 650);
+        } else {
+          b.classList.add('wrong');
+          $('qHint').textContent = '💡 ' + item.hint + '（答錯不扣金幣，再試一次）';
+        }
+      };
+      box.appendChild(b);
+    });
+  };
+  render();
+}
+
+function showPetHome() {
+  const cards = SUBJECTS.map(s => {
+    const owned = petOwned(s), xp = subjectXpOf(s), chk = evolveCheck(s);
+    const diff = Math.max(0, PET_FOUNDATION_XP - xp);
+    return `<div class="petCard${owned ? ' owned' : ''}">
+      <div class="petHead"><span>${s.icon} ${s.name}・${s.pet}</span><b>${owned ? PET_STAGES[chk.stage] : '🔒 尚未獲得'}</b></div>
+      <div class="expBar"><i style="width:${xp}%"></i></div>
+      <div class="petMeta">📈 ${s.name}經驗 ${xp}%　💎 進化核心 ${chk.core}<br>
+      ${owned
+        ? (chk.ok ? '🌟 經驗100%＋核心齊備，可以進化了！' : `進化還缺：${chk.missing.join('、')}`)
+        : (foundationMet(s)
+          ? `✅ 已有${s.name}基礎（經驗 ${xp}%），可以領取夥伴！`
+          : `🌱 基礎門檻：${s.name}經驗 ${PET_FOUNDATION_XP}%（還差 ${diff}%），或通過基礎考驗確認基礎`)}</div>
+      ${!owned && foundationMet(s) ? `<button class="bigBtn" data-claim="${s.id}">🎉 領取${s.pet}夥伴</button>` : ''}
+      ${!owned ? `<button class="bigBtn" data-foundation="${s.id}">🌱 挑戰${s.name}基礎考驗</button>` : ''}
+      ${owned && chk.stage < 3 ? `<button class="bigBtn" data-grand="${s.id}">💎 挑戰${s.name}總考驗拿核心</button>` : ''}
+      ${owned ? `<button class="bigBtn evolveBtn" data-evolve="${s.id}" ${chk.ok ? '' : 'disabled style="opacity:.45"'}>🌟 進化${s.pet}</button>` : ''}
+    </div>`;
+  }).join('');
+  openPanel(`<h2>🦊 寵物之家</h2>
+    <p>各科夥伴要先確認有基礎才能獲得；已有夥伴的科目，挑戰<b>總考驗</b>拿<b>進化核心</b>。
+    經驗是各科能力的累積，<b>經驗100%＋進化核心</b>齊備才能進化下一階段。</p>${cards}`);
+  document.querySelectorAll('[data-claim]').forEach(b => b.onclick = () => claimPet(subjectById(b.dataset.claim)));
+  document.querySelectorAll('[data-foundation]').forEach(b => b.onclick = () => {
+    const s = subjectById(b.dataset.foundation);
+    runChallenge(s, 'foundation', () => {
+      addSubjectXp(s, Math.max(0, PET_FOUNDATION_XP - subjectXpOf(s)));
+      claimPet(s);
+    });
+  });
+  document.querySelectorAll('[data-grand]').forEach(b => b.onclick = () => {
+    const s = subjectById(b.dataset.grand);
+    runChallenge(s, 'grand', () => {
+      save.cores[s.id] = coresOf(s) + 1;
+      addSubjectXp(s, 15);
+      addRecord(save, `通過${s.name}總考驗，獲得${s.name}進化核心`);
+      persist(); mohu.hop();
+      const chk = evolveCheck(s);
+      openPanel(`<h2>💎 拿到${s.name}進化核心了！</h2>
+        <p>${chk.ok ? `🌟 ${s.name}經驗也100%了，${s.pet}可以進化了！` : `進化還缺：${chk.missing.join('、')}。去知識之門練${s.name}累積經驗吧！`}</p>
+        <button class="bigBtn" id="coreBack">🦊 回寵物之家</button>`);
+      $('coreBack').onclick = showPetHome;
+      bubble(`墨狐：太厲害了，${s.name}進化核心到手！`);
+    });
+  });
+  document.querySelectorAll('[data-evolve]').forEach(b => b.onclick = () => evolvePet(subjectById(b.dataset.evolve)));
+}
+function claimPet(s) {
+  save.petsOwned[s.id] = true;
+  save.petStages[s.id] = petStageOf(s);
+  addRecord(save, `在寵物之家獲得${s.name}夥伴「${s.pet}」`);
+  persist(); mohu.hop();
+  openPanel(`<h2>🎉 ${s.pet}成為你的夥伴了！</h2>
+    <p>${s.icon} ${s.name}・${s.pet}（${PET_STAGES[petStageOf(s)]}）<br>
+    接下來挑戰${s.name}總考驗拿進化核心，${s.name}經驗累積到100%就能進化！</p>
+    <button class="bigBtn" id="claimBack">🦊 回寵物之家</button>`);
+  $('claimBack').onclick = showPetHome;
+  bubble(`墨狐：歡迎${s.pet}加入我們！`);
+}
+function evolvePet(s) {
+  const chk = evolveCheck(s);
+  if (!chk.ok) { toast(`還不能進化：${chk.missing.join('、')}`); return; }
+  save.cores[s.id] = coresOf(s) - 1; // 進化消耗一顆核心
+  save.petStages[s.id] = chk.stage + 1;
+  if (s.id === 'chinese') save.pet.stage = save.petStages[s.id];
+  addRecord(save, `${s.pet}進化成${PET_STAGES[save.petStages[s.id]]}`);
+  persist(); mohu.hop();
+  openPanel(`<h2>🌟✨ ${s.pet}進化了！ ✨🌟</h2>
+    <p style="font-size:24px;text-align:center">${s.icon} ${s.pet}<br><b>${PET_STAGES[chk.stage]} → ${PET_STAGES[chk.stage + 1]}</b></p>
+    <p>${s.name}經驗100%＋進化核心，兩樣都齊備才進化成功！下一階段一樣要經驗100%＋新的核心喔。</p>
+    <button class="bigBtn" id="evoBack">🦊 回寵物之家</button>`);
+  $('evoBack').onclick = showPetHome;
+  bubble(`墨狐：哇！${s.pet}進化成${PET_STAGES[chk.stage + 1]}了！`);
+  toast(`🌟 ${s.pet}進化成${PET_STAGES[chk.stage + 1]}！`);
+}
+
+// 購物中心：金幣或星星（分數）兌換
+const SHOP_ITEMS = [
+  { id: 'food3', icon: '🍖', name: '飼料 3 包', desc: '餵寵物補充親密度', price: 30, currency: 'coins' },
+  { id: 'foodStar', icon: '🍖', name: '飼料 5 包', desc: '用星星換更多飼料', price: 3, currency: 'stars' },
+  { id: 'outfitAdventure', icon: '🧭', name: '藍色探險裝', desc: '買了馬上穿上', price: 80, currency: 'coins', outfit: 'adventure' },
+  { id: 'outfitForest', icon: '🌿', name: '森林綠裝', desc: '葉子帽造型', price: 5, currency: 'stars', outfit: 'forest' },
+  { id: 'outfitStar', icon: '⭐', name: '星光魔法裝', desc: '星星巫師帽', price: 120, currency: 'coins', outfit: 'star' },
+  { id: 'lamp', icon: '🛋️', name: '星光檯燈', desc: '基地家具裝飾', price: 60, currency: 'coins', furniture: '星光檯燈' },
+  { id: 'plant', icon: '🪴', name: '小盆栽', desc: '基地家具裝飾', price: 4, currency: 'stars', furniture: '小盆栽' },
+  { id: 'voucher', icon: '🎟️', name: '現實獎勵券', desc: '換爸爸媽媽約定的獎勵，需家長核准', price: 10, currency: 'stars', voucher: true },
+];
+const curIcon = c => c === 'coins' ? '🪙' : '⭐';
+const balanceOf = c => c === 'coins' ? save.player.coins : save.player.stars;
+function buyItem(item) {
+  if (balanceOf(item.currency) < item.price) {
+    toast(`${curIcon(item.currency)} 不夠啦，還差 ${item.price - balanceOf(item.currency)}，去做任務賺吧！`);
+    bubble('墨狐：錢不夠沒關係，我們去冒險賺！');
+    return false;
+  }
+  if (item.currency === 'coins') save.player.coins -= item.price; else save.player.stars -= item.price;
+  let msg = '';
+  if (item.id === 'food3') { save.player.food = (save.player.food || 0) + 3; msg = '飼料 +3 包'; }
+  else if (item.id === 'foodStar') { save.player.food = (save.player.food || 0) + 5; msg = '飼料 +5 包'; }
+  else if (item.outfit) {
+    if (!save.inventory.outfits.includes(item.outfit)) save.inventory.outfits.push(item.outfit);
+    save.player.outfit = player.setOutfit(item.outfit); msg = `穿上${item.name}了`;
+  } else if (item.furniture) { save.inventory.furniture.push(item.furniture); msg = `${item.furniture}放進背包，基地裝飾用`; }
+  else if (item.voucher) { save.inventory.pendingVouchers.push('現實獎勵券'); msg = '獎勵券待家長核准'; }
+  addRecord(save, `購物中心兌換「${item.name}」，花 ${item.price} ${curIcon(item.currency)}`);
+  persist(); mohu.hop();
+  toast(`🛒 買好了！${msg}`);
+  bubble(`墨狐：${item.name}到手！`);
+  return true;
+}
+function showShop() {
+  const pending = save.inventory.pendingVouchers.length;
+  openPanel(`<h2>🛒 購物中心</h2>
+    <div class="balanceBar">🪙 金幣 ${save.player.coins}　⭐ 星星 ${save.player.stars}　🍖 飼料 ${save.player.food || 0}</div>
+    <p>用金幣或星星（分數）兌換想要的商品。餘額不足不會扣東西，去做任務賺就好。</p>
+    <div class="shopGrid">${SHOP_ITEMS.map(it => `
+      <div class="shopCard"><div class="icon">${it.icon}</div><div class="name">${it.name}</div>
+      <div class="desc">${it.desc}</div>
+      <button class="buyBtn" data-buy="${it.id}">${curIcon(it.currency)} ${it.price} 兌換</button></div>`).join('')}
+    </div>
+    ${pending ? `<p class="gradeNote">🎟️ 待家長核准的現實獎勵券 ${pending} 張。家長輸入 PIN 核准：
+      <input id="shopPin" type="password" inputmode="numeric" maxlength="8" placeholder="家長 PIN"
+        style="font-size:19px;padding:10px;border:3px solid #bfe3f2;border-radius:12px;width:140px;text-align:center">
+      <button class="bigBtn" id="voucherApprove">✅ 家長核准</button></p>` : ''}`);
+  document.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
+    if (buyItem(SHOP_ITEMS.find(i => i.id === b.dataset.buy))) showShop();
+  });
+  const approve = $('voucherApprove');
+  if (approve) approve.onclick = () => {
+    if ($('shopPin').value !== '2468') { toast('家長 PIN 不正確'); return; }
+    save.inventory.vouchers.push(...save.inventory.pendingVouchers);
+    save.inventory.pendingVouchers = [];
+    addRecord(save, '家長核准現實獎勵券');
+    persist(); toast('🎟️ 獎勵券核准了！'); showShop();
+  };
+}
+
+// 知識之門：選科目，帶寵物前往冒險島（場景色調＋島名＋該科任務）
+const ISLAND_TINTS = { chinese: 0xffd9e8, math: 0xbfe3ff, english: 0xfff0b8, nature: 0xc9f2c9, social: 0xffe0c2, life: 0xe8dcff };
+function showGate() {
+  openPanel(`<h2>📖 知識之門</h2>
+    <p>選一個科目，帶著墨狐穿過知識之門，前往那座冒險島答題闖關累積經驗！</p>
+    <div class="gateGrid">${SUBJECTS.map(s => `
+      <button class="gateBtn" data-gate="${s.id}" style="background:${s.color}">${s.icon} ${s.name}島
+      <small>${s.island}<br>${s.name}經驗 ${subjectXpOf(s)}%・夥伴${s.pet}${petOwned(s) ? '✅' : '🔒'}</small></button>`).join('')}
+    </div>`);
+  document.querySelectorAll('[data-gate]').forEach(b => b.onclick = () => travelToIsland(subjectById(b.dataset.gate)));
+}
+function travelToIsland(s) {
+  closePanel();
+  currentIsland = s.id;
+  const tint = ISLAND_TINTS[s.id];
+  scene.background = new THREE.Color(tint);
+  scene.fog = new THREE.Fog(tint, 55, 130);
+  $('islandBanner').textContent = `${s.icon} ${s.name}島・${s.island}`;
+  $('islandBanner').classList.remove('hidden');
+  showWorld(); applyMode();
+  bubble(`墨狐：穿過知識之門，我們到${s.name}島了！跟著發光的路去闖關累積${s.name}經驗！`);
+  toast(`📖 抵達${s.name}島！`);
+  const dest = npc.group.position.clone().add(new THREE.Vector3(1.9, 0, 1.4));
+  if (player.group.position.distanceTo(dest) < 1.2) { startBattle(s); return; }
+  navigateTo(dest, s, () => startBattle(s));
+}
+function returnVillage() {
+  currentIsland = null;
+  cancelNav(); closePanel();
+  scene.background = new THREE.Color(0x9fd8f0);
+  scene.fog = new THREE.Fog(0x9fd8f0, 55, 130);
+  $('islandBanner').classList.add('hidden');
+  player.group.position.set(0, 0, 10.5);
+  mohu.group.position.set(1.2, 0, 11.5);
+  showWorld();
+  bubble('墨狐：回到村莊了！房子都有新功能，去看看吧。');
+}
+$('btnReturnVillage').onclick = returnVillage;
+
+
 // ---------- 輸入 ----------
 const joy = createJoystick($('joystick'), $('stick'));
 const keys = {};
@@ -792,6 +1101,8 @@ function tapAt(e) {
 $('btnInteract').onclick = () => {
   if (location === 'base') { baseInteract(nearestBasePoint()); return; }
   if (nearBaseDoor()) { enterBase(); return; }
+  const fac = nearestFacility();
+  if (fac) { openFacility(fac.id); return; }
   const dNpc = player.group.position.distanceTo(npc.group.position);
   const dPet = player.group.position.distanceTo(mohu.group.position);
   if (dNpc < 4.5) startBattle(todaySubject());
@@ -913,6 +1224,7 @@ function animate() {
     doorStar.position.y = 3.6 + Math.sin(t * 2.4) * .16;
     const pulse = 1 + Math.sin(t * 4) * .12;
     doorRing.scale.set(pulse, pulse, 1);
+    facilityRings.forEach((r, i) => { const p = 1 + Math.sin(t * 4 + i * 2) * .12; r.scale.set(p, p, 1); });
   } else {
     for (const a of interior.animated) a.fn(t);
   }
@@ -928,12 +1240,16 @@ function animate() {
 
   // NPC / 基地標籤投影
   if (screen === 'world' && location === 'village') {
-    for (const [id, pos] of [['npcTag', npc.group.position], ['baseTag', BASE_DOOR]]) {
-      tmpV.copy(pos).add(new THREE.Vector3(0, id === 'npcTag' ? 3.1 : 4.4, 0)).project(camera);
+    for (const [id, pos, h] of [['npcTag', npc.group.position, 3.1], ['baseTag', BASE_DOOR, 4.4],
+      ['petHomeTag', FACILITIES.petHome.tagPos, 5.9], ['shopTag', FACILITIES.shop.tagPos, 5.9],
+      ['gateTag', FACILITIES.gate.tagPos, 6.6]]) {
+      tmpV.copy(pos).add(new THREE.Vector3(0, h, 0)).project(camera);
       const tag = $(id);
       tag.style.left = `${Math.max(95, Math.min(innerWidth - 95, (tmpV.x * .5 + .5) * innerWidth))}px`;
       tag.style.top = `${(-tmpV.y * .5 + .5) * innerHeight}px`;
-      tag.style.display = tmpV.z < 1 ? '' : 'none';
+      const toTag = pos.clone().add(new THREE.Vector3(0, h, 0)).sub(camera.position);
+      const camDir = camera.getWorldDirection(new THREE.Vector3());
+      tag.style.display = (tmpV.z < 1 && toTag.dot(camDir) > 0) ? '' : 'none';
     }
   }
 
@@ -963,8 +1279,8 @@ if ('serviceWorker' in navigator && window.location.protocol.startsWith('http') 
 
 // 自動化測試掛鉤：?autotest=1 依序點開始→自動導航抵達→答題→獎勵存檔，結果寫入 DOM
 window.__odyssey = { player, mohu, save, startAdventure, showSubjects, showHome, navigateTo, findPath, SUBJECTS, THREE,
-  enterBase, exitBase, feedMohu, joy, keys, nearestBasePoint, nearBaseDoor, BASE_DOOR,
-  get navActive() { return !!nav; }, get screen() { return screen; }, get location() { return location; } };
+  enterBase, exitBase, feedMohu, joy, keys, nearestBasePoint, nearBaseDoor, BASE_DOOR, FACILITIES, nearestFacility, goFacility, openFacility, showPetHome, showShop, showGate, travelToIsland, returnVillage, buyItem, SHOP_ITEMS, evolveCheck, subjectXpOf, petOwned, coresOf, petStageOf,
+  get navActive() { return !!nav; }, get screen() { return screen; }, get location() { return location; }, get currentIsland() { return currentIsland; } };
 if (params.get('autotest') === 'grade') {
   setTimeout(() => {
     // 模擬已練國語（注音答對2/2、詞語答錯）與數學部分，驗證掌握度計算
@@ -985,6 +1301,99 @@ if (params.get('autotest') === 'grade') {
       `|stored-grade:${stored.player.grade}|stored-version:${stored.version}|panel:${$('panelContent').textContent.includes('技能清單')}` +
       `|error-rate:${$('panelContent').textContent.includes('錯誤率 100%')}|weak:${document.querySelectorAll('.skillCard.weak').length}`;
   }, 700);
+} else if (params.get('autotest') === 'houses-shot') {
+  setTimeout(() => {
+    showWorld();
+    player.group.position.set(0, 0, 2.5); player.group.rotation.y = Math.PI;
+    mohu.group.position.set(1.3, 0, 3.4);
+    camYaw = Math.PI; camPitch = .42; snapCamera();
+    document.body.dataset.testResult = 'houses-shot|screen:' + screen;
+  }, 700);
+} else if (params.get('autotest') === 'houses') {
+  const steps = [];
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const answerCorrectly = async () => {
+    for (let n = 0; n < 12; n++) {
+      const opts = document.querySelectorAll('#opts .opt');
+      if (!opts.length) break;
+      const qText = [...document.querySelectorAll('#panelContent p b')].at(-1)?.textContent || '';
+      const subj = SUBJECTS.flatMap(s => s.questions).find(q => qText.includes(q.q.slice(0, 6)));
+      const btn = [...opts].find(o => o.textContent === (subj ? subj.options[subj.answer] : '')) || opts[0];
+      btn.click(); await wait(450);
+    }
+  };
+  (async () => {
+    await wait(700);
+    steps.push('save-version:' + save.version);
+    // 1) 三棟房子標籤與走近互動
+    showWorld();
+    for (const id of ['petHome', 'shop', 'gate']) {
+      player.group.position.copy(FACILITIES[id].point);
+      await wait(300);
+      steps.push(id + '-label:' + $('btnInteract').textContent);
+      steps.push(id + '-tag-visible:' + !$(id + 'Tag').classList.contains('hidden'));
+    }
+    // 2) 寵物之家：未達基礎門檻顯示還差多少，基礎考驗通過領取夥伴
+    save.subjectXp.math = 0; save.petsOwned.math = false; persist();
+    player.group.position.copy(FACILITIES.petHome.point); await wait(200);
+    $('btnInteract').click(); await wait(250);
+    steps.push('pet-home-panel:' + $('panelContent').textContent.includes('寵物之家'));
+    steps.push('foundation-diff:' + $('panelContent').textContent.includes('還差 30%'));
+    document.querySelector('[data-foundation="math"]').click(); await wait(250);
+    await answerCorrectly(); await wait(400);
+    steps.push('math-pet-owned:' + petOwned(subjectById('math')));
+    steps.push('claim-panel:' + $('panelContent').textContent.includes('成為你的夥伴'));
+    $('claimBack').click(); await wait(250);
+    // 3) 已有寵物：總考驗拿進化核心
+    document.querySelector('[data-grand="math"]').click(); await wait(250);
+    await answerCorrectly(); await wait(400);
+    steps.push('math-core:' + coresOf(subjectById('math')));
+    steps.push('core-panel:' + $('panelContent').textContent.includes('進化核心'));
+    $('coreBack').click(); await wait(250);
+    // 4) 進化條件：經驗未滿不可進化，補滿100%後可進化
+    steps.push('evolve-missing-xp:' + $('panelContent').textContent.includes('經驗還差'));
+    save.subjectXp.math = 100; persist(); showPetHome(); await wait(250);
+    steps.push('evolve-ready:' + $('panelContent').textContent.includes('可以進化'));
+    document.querySelector('[data-evolve="math"]').click(); await wait(250);
+    steps.push('math-stage:' + petStageOf(subjectById('math')));
+    steps.push('core-consumed:' + coresOf(subjectById('math')));
+    steps.push('evolve-panel:' + $('panelContent').textContent.includes('進化了'));
+    closePanel();
+    // 5) 購物中心：金幣買飼料、星星換家具、餘額不足不扣
+    save.player.coins = 50; save.player.stars = 6; save.player.food = 0; persist();
+    player.group.position.copy(FACILITIES.shop.point); await wait(200);
+    $('btnInteract').click(); await wait(250);
+    steps.push('shop-panel:' + $('panelContent').textContent.includes('購物中心'));
+    document.querySelector('[data-buy="food3"]').click(); await wait(250);
+    steps.push('coins-after:' + save.player.coins);
+    steps.push('food-after:' + save.player.food);
+    document.querySelector('[data-buy="plant"]').click(); await wait(250);
+    steps.push('stars-after:' + save.player.stars);
+    steps.push('furniture:' + save.inventory.furniture.includes('小盆栽'));
+    document.querySelector('[data-buy="voucher"]').click(); await wait(250);
+    steps.push('insufficient-no-deduct:' + (save.player.stars === 2 && save.inventory.pendingVouchers.length === 0));
+    closePanel();
+    // 6) 知識之門：選數學島，切換島名/色調並自動導航開任務
+    player.group.position.copy(FACILITIES.gate.point); await wait(200);
+    $('btnInteract').click(); await wait(250);
+    steps.push('gate-panel:' + $('panelContent').textContent.includes('知識之門'));
+    document.querySelector('[data-gate="math"]').click(); await wait(300);
+    steps.push('island:' + currentIsland);
+    steps.push('island-banner:' + $('islandBanner').textContent.includes('數學島'));
+    steps.push('return-visible:' + !$('btnReturnVillage').classList.contains('hidden'));
+    // 等自動導航抵達開啟任務面板
+    let arrived = false;
+    for (let n = 0; n < 60; n++) { await wait(300); if ($('qStart')) { arrived = true; break; } }
+    steps.push('gate-arrived-quest:' + arrived);
+    const stored = JSON.parse(localStorage.getItem('island-odyssey-save') || '{}');
+    steps.push('stored-version:' + stored.version);
+    steps.push('stored-core-field:' + (stored.cores && 'math' in stored.cores));
+    document.body.dataset.testResult = 'ok|' + steps.join('|');
+    document.title = 'AUTOTEST ' + document.body.dataset.testResult;
+  })().catch(e => {
+    document.body.dataset.testResult = 'error|' + steps.join('|') + '|' + e.message;
+    document.title = 'AUTOTEST ' + document.body.dataset.testResult;
+  });
 } else if (params.get('autotest') === 'base-shot') {
   setTimeout(() => {
     save.player.food = 3; persist();

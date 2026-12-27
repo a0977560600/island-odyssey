@@ -35,10 +35,15 @@
   </div>
   <div id="npcTag" class="hidden">❗ 村長爺爺・國語任務</div>
   <div id="baseTag" class="hidden">🏡 星光冒險基地</div>
+  <div id="petHomeTag" class="hidden facilityTag">🦊 寵物之家</div>
+  <div id="shopTag" class="hidden facilityTag">🛒 購物中心</div>
+  <div id="gateTag" class="hidden facilityTag">📖 知識之門</div>
+  <div id="islandBanner" class="hidden"></div>
   <div id="petBubble">墨狐：點「開始今日冒險」，我帶你去找村長爺爺！</div>
   <div id="joystick" class="hidden"><div id="stick"></div></div>
   <button id="btnModeToggle" class="hidden">🤖 自動冒險</button>
   <button id="btnExitBase" class="hidden">🚪 出門冒險</button>
+  <button id="btnReturnVillage" class="hidden">🏘️ 回村莊</button>
   <button id="btnInteract" class="hidden">互動</button>
   <div id="hint" class="hidden">左下搖桿移動・拖曳畫面轉鏡頭・點墨狐或 NPC 互動</div>
 </div>
@@ -56,6 +61,11 @@
     <button id="btnAllSubjects" class="modeBtn">🗺️ 科目島</button>
   </div>
   <div id="subjectRow"></div>
+  <div id="facilityRow">
+    <button data-facility="petHome">🦊<span>寵物之家</span></button>
+    <button data-facility="shop">🛒<span>購物中心</span></button>
+    <button data-facility="gate">📖<span>知識之門</span></button>
+  </div>
   <div id="funcRow">
     <button data-func="pet">🦊<span>寵物</span></button>
     <button data-func="bag">🎒<span>背包</span></button>

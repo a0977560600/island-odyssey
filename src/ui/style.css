@@ -1,0 +1,30 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:#7ec8e3}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;color:#17324a}
+#status{position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;display:flex;gap:10px;align-items:center;background:rgba(255,255,255,.88);border:3px solid #fff;border-radius:18px;padding:8px 14px 8px 8px;box-shadow:0 4px 14px rgba(0,0,0,.18);font-weight:700}
+#avatar{font-size:34px;background:#ffe9a8;border-radius:14px;padding:4px 8px}
+#xpBar{width:150px;height:12px;background:#d7e6ef;border-radius:8px;overflow:hidden;margin:3px 0}
+#xpFill{height:100%;width:0;background:linear-gradient(90deg,#ffb340,#ff7a59);border-radius:8px;transition:width .4s}
+#fps{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;background:rgba(23,50,74,.72);color:#bff3c9;border-radius:10px;padding:5px 10px;font:700 13px monospace}
+#topButtons{position:absolute;top:calc(52px + env(safe-area-inset-top));right:12px;display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+#topButtons button,#btnInteract{border:3px solid #fff;border-radius:16px;background:linear-gradient(180deg,#ffd94d,#ffb340);color:#5a3a00;font-weight:800;font-size:16px;padding:10px 14px;box-shadow:0 4px 10px rgba(0,0,0,.2);cursor:pointer}
+#topButtons button:active,#btnInteract:active{transform:scale(.96)}
+#petBubble{position:absolute;left:50%;bottom:calc(118px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:88vw;background:rgba(255,255,255,.94);border-radius:18px;padding:10px 16px;font-weight:700;font-size:17px;box-shadow:0 4px 14px rgba(0,0,0,.18);text-align:center}
+#joystick{position:absolute;left:26px;bottom:calc(30px + env(safe-area-inset-bottom));width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.28);border:3px solid rgba(255,255,255,.75);pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:50%;top:50%;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ffd94d 60%,#ffb340);transform:translate(-50%,-50%);box-shadow:0 4px 10px rgba(0,0,0,.3)}
+#btnInteract{position:absolute;right:26px;bottom:calc(52px + env(safe-area-inset-bottom));width:92px;height:92px;border-radius:50%;font-size:20px;pointer-events:auto}
+#hint{position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:12px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.5);white-space:nowrap}
+#panel{position:fixed;inset:0;background:rgba(10,30,50,.45);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
+#panel.hidden,#toast.hidden,#fatal.hidden{display:none}
+#panelCard{position:relative;background:#fffdf4;border-radius:24px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:26px;box-shadow:0 12px 40px rgba(0,0,0,.35);color:#17324a}
+#panelClose{position:absolute;top:12px;right:12px;border:none;background:#ffe1e1;border-radius:50%;width:38px;height:38px;font-size:18px;cursor:pointer}
+#panelContent h2{margin:0 0 10px;font-size:26px}
+#panelContent p{font-size:18px;line-height:1.6}
+.opt{display:block;width:100%;margin:10px 0;padding:16px;font-size:22px;font-weight:800;border:3px solid #bfe3f2;border-radius:16px;background:#eef8ff;cursor:pointer;color:#17324a}
+.opt:hover{background:#d9f0ff}.opt.wrong{background:#ffe1e1;border-color:#ff9c9c}.opt.right{background:#d8f7dc;border-color:#58b368}
+.bigBtn{display:inline-block;margin:8px 6px 0 0;padding:13px 20px;font-size:17px;font-weight:800;border:none;border-radius:16px;background:linear-gradient(180deg,#ffd94d,#ffb340);color:#5a3a00;cursor:pointer}
+#toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);background:rgba(23,50,74,.92);color:#fff;font-size:20px;font-weight:800;border-radius:18px;padding:14px 22px;z-index:20;text-align:center}
+#fatal{position:fixed;inset:0;background:#fff;color:#17324a;z-index:30;padding:40px;font-size:19px;line-height:1.7}
+table.rec{width:100%;border-collapse:collapse;font-size:16px}table.rec td{padding:7px 4px;border-bottom:1px solid #e3edf3}
+@media (max-width:640px){#xpBar{width:104px}#hint{display:none}#petBubble{bottom:calc(176px + env(safe-area-inset-bottom));font-size:15px}}

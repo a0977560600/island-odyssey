@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#7ec8e3">
+<title>學習島大冒險 2.0 — ISLAND ODYSSEY</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="public/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="src/ui/style.css">
+<script type="importmap">
+{"imports":{"three":"./public/vendor/three.module.js"}}
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div id="status">
+    <div id="avatar">🧒</div>
+    <div>
+      <div id="levelText">Lv.1 冒險者</div>
+      <div id="xpBar"><div id="xpFill"></div></div>
+      <div id="coinText">🪙 0　⭐ 0</div>
+    </div>
+  </div>
+  <div id="fps">FPS --</div>
+  <div id="topButtons">
+    <button id="btnRecord">📖 紀錄</button>
+    <button id="btnSave">💾 存檔</button>
+    <button id="btnLow">🌿 低效能</button>
+  </div>
+  <div id="petBubble">墨狐：我們去找村長爺爺接任務吧！</div>
+  <div id="joystick"><div id="stick"></div></div>
+  <button id="btnInteract">互動</button>
+  <div id="hint">左下搖桿移動（推到底跑步）・拖曳畫面轉鏡頭・點墨狐或 NPC 互動</div>
+</div>
+
+<div id="panel" class="hidden">
+  <div id="panelCard">
+    <button id="panelClose">✕</button>
+    <div id="panelContent"></div>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+<div id="fatal" class="hidden"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -156,9 +156,85 @@ function todaySubject() {
     || SUBJECTS.find(s => questState(s) !== 'done') || SUBJECTS[0];
 }
 
+// ---------- 年級進度 ----------
+const GRADE_NAMES = { 3: '三年級', 4: '四年級', 5: '五年級', 6: '六年級' };
+const PET_STAGES = ['初始型態', '進化一階', '進化二階', '完全體'];
+const gradeOf = () => Math.min(6, Math.max(3, Math.round(Number(save.player.grade)) || 3));
+const gradeName = () => GRADE_NAMES[gradeOf()];
+// 年級總進度：六科完成百分比平均（目前題庫為三年級內容）
+const gradeProgress = () => Math.round(SUBJECTS.reduce((a, s) => a + progressOf(s), 0) / SUBJECTS.length);
+const mainDoneCount = () => SUBJECTS.filter(s => s.main && questState(s) === 'done').length;
+const MAIN_TOTAL = SUBJECTS.filter(s => s.main).length;
+
+// ---------- 知識點能力掌握（三年級主要主題；題庫每科目前 3 題，擴充中） ----------
+// topics: 該科三年級主要主題；questionTopics: 現有每題對應主題（依題目順序）
+const KNOWLEDGE = {
+  chinese: { topics: ['注音辨讀', '詞語用字', '部首筆順', '造句標點', '閱讀重點', '短文寫作'],
+    questionTopics: ['注音辨讀', '注音辨讀', '詞語用字'] },
+  math: { topics: ['加減計算', '乘法', '數的大小比較', '除法與餘數', '分數與小數', '時間與測量'],
+    questionTopics: ['加減計算', '乘法', '數的大小比較'] },
+  english: { topics: ['生活單字', '禮貌用語', '字母拼讀', '簡單句型', '聽說對話'],
+    questionTopics: ['生活單字', '生活單字', '禮貌用語'] },
+  nature: { topics: ['植物生長', '磁鐵', '動物成長', '天氣觀察', '空氣與水'],
+    questionTopics: ['植物生長', '磁鐵', '動物成長'] },
+  social: { topics: ['地圖方位', '交通安全', '公共場所禮儀', '家鄉與社區', '規則與責任'],
+    questionTopics: ['地圖方位', '交通安全', '公共場所禮儀'] },
+  life: { topics: ['健康習慣', '情緒與人際', '飲食營養', '安全自理'],
+    questionTopics: ['健康習慣', '情緒與人際', '飲食營養'] },
+};
+function topicStat(s, topic) {
+  return (save.stats?.[s.id]?.[topic]) || { attempts: 0, correct: 0 };
+}
+function topicMastery(s, topic) {
+  const st = topicStat(s, topic);
+  if (!st.attempts) return { pct: 0, status: '未開始', icon: '⚪', attempts: 0, correct: 0 };
+  const pct = Math.round(st.correct / st.attempts * 100);
+  return pct >= 80
+    ? { pct, status: '已掌握', icon: '✅', attempts: st.attempts, correct: st.correct }
+    : { pct, status: '練習中', icon: '🟡', attempts: st.attempts, correct: st.correct };
+}
+// 科目掌握度：只依已有題目測過的主題平均（未測主題不灌水也不拉低，另標示已測主題數）
+function subjectMastery(s) {
+  const assessed = KNOWLEDGE[s.id].topics.filter(t => topicStat(s, t).attempts > 0);
+  if (!assessed.length) return { pct: 0, assessed: 0, total: KNOWLEDGE[s.id].topics.length };
+  const pct = Math.round(assessed.reduce((a, t) => a + topicMastery(s, t).pct, 0) / assessed.length);
+  return { pct, assessed: assessed.length, total: KNOWLEDGE[s.id].topics.length };
+}
+// 弱項建議：已測但未掌握的主題優先，其次未開始的主題
+function weakAdvice(s) {
+  const topics = KNOWLEDGE[s.id].topics;
+  const weak = topics.filter(t => topicStat(s, t).attempts > 0 && topicMastery(s, t).pct < 80);
+  if (weak.length) return `💪 建議多練習：${weak.join('、')}`;
+  const unstarted = topics.filter(t => !topicStat(s, t).attempts);
+  if (unstarted.length) return `🌱 還沒開始：${unstarted.join('、')}（題庫擴充中）`;
+  return '🌟 全部主題都掌握了，太厲害了！';
+}
+// 熟練度等級與錯誤率（依實際答題紀錄：每題第一次作答計入技能統計）
+function skillLevel(tm) {
+  if (!tm.attempts) return '未開始';
+  if (tm.pct >= 100 && tm.attempts >= 2) return '精通';
+  if (tm.pct >= 80) return '熟練';
+  if (tm.pct >= 50) return '進步中';
+  return '練習中';
+}
+const errorRate = tm => tm.attempts ? Math.round((tm.attempts - tm.correct) / tm.attempts * 100) : null;
+function recordAnswer(s, qIndex, isCorrect) {
+  const topic = KNOWLEDGE[s.id].questionTopics[qIndex];
+  if (!topic) return;
+  save.stats = save.stats || {};
+  save.stats[s.id] = save.stats[s.id] || {};
+  const st = save.stats[s.id][topic] || { attempts: 0, correct: 0 };
+  st.attempts += 1;
+  if (isCorrect) st.correct += 1;
+  save.stats[s.id][topic] = st;
+}
+
 // ---------- HUD / 共用 ----------
 function refreshHud() {
   $('levelText').textContent = `Lv.${save.player.level} ${save.player.name}`;
+  $('gradeBadge').textContent = `🎒 ${gradeName()}`;
+  $('gradePct').textContent = `年級進度 ${gradeProgress()}%`;
+  $('gradeFill').style.width = `${gradeProgress()}%`;
   $('xpFill').style.width = `${save.player.xp / (save.player.level * 100) * 100}%`;
   $('coinText').textContent = `🪙 ${save.player.coins}　⭐ ${save.player.stars}　🍖 ${save.player.food || 0}`;
   $('btnLow').textContent = save.settings.lowPerf ? '🌿 低效能：開' : '🌿 低效能';
@@ -516,6 +592,7 @@ function startBattle(s) {
   monster.lookAt(player.group.position.x, 0, player.group.position.z);
   if (questState(s) !== 'done') { save.quests[s.quest] = 'active'; persist(); }
   let idx = 0, combo = 0, hp = 100;
+  const firstTry = new Set(); // 每題只計第一次作答，掌握度才準確
   const dmg = Math.ceil(100 / s.questions.length);
   const render = (msg = '') => {
     const item = s.questions[idx];
@@ -529,6 +606,7 @@ function startBattle(s) {
       const b = document.createElement('button');
       b.className = 'opt'; b.textContent = opt;
       b.onclick = () => {
+        if (!firstTry.has(idx)) { firstTry.add(idx); recordAnswer(s, idx, i === item.answer); }
         if (i === item.answer) {
           b.classList.add('right');
           combo++; hp = Math.max(0, hp - dmg - (combo >= 2 ? 5 : 0));
@@ -583,16 +661,55 @@ function petInteract() {
   persist();
   bubble(['墨狐：嘿嘿，好癢喔！', '墨狐：最喜歡跟你一起冒險了！', '墨狐：點開始今日冒險，我帶你去！'][Math.floor(Math.random() * 3)]);
 }
+function subjectProgressHtml(s) {
+  const m = subjectMastery(s);
+  return `
+    <div class="gradeNow">${s.icon} ${s.name}　🎒 目前年級：<b>${gradeName()}</b></div>
+    <div class="subjProg"><span>任務完成</span><b>${progressOf(s)}%</b></div>
+    <div class="subjBar"><i style="width:${progressOf(s)}%;background:${s.color}"></i></div>
+    <div class="masteryRow"><span>🎯 整體熟練度 ${m.pct}%</span><small>已測技能 ${m.assessed}/${m.total}</small></div>
+    <div class="masteryBar"><i style="width:${m.pct}%"></i></div>
+    <h3 class="skillTitle">🧩 技能清單（${gradeName()}）</h3>
+    ${KNOWLEDGE[s.id].topics.map(t => { const tm = topicMastery(s, t); const er = errorRate(tm); const weak = er !== null && er >= 50; return `
+      <div class="skillCard${weak ? ' weak' : ''}">
+        <div class="skillHead"><span>${tm.icon} ${t}</span><b>${skillLevel(tm)}${tm.attempts ? ' ' + tm.pct + '%' : ''}</b></div>
+        <div class="masteryBar"><i style="width:${tm.pct}%"></i></div>
+        <div class="skillMeta">${tm.attempts
+          ? `熟練度 ${tm.pct}%　錯誤率 ${er}%（答錯 ${tm.attempts - tm.correct}/${tm.attempts} 題）${weak ? '　💪 建議多練習這個技能！' : ''}`
+          : '還沒練過這個技能（題庫擴充中）'}</div>
+      </div>`; }).join('')}
+    <div class="weakAdvice">${weakAdvice(s)}</div>`;
+}
 function showRecord() {
   const rows = save.records.length
     ? save.records.map(r => `<tr><td>${new Date(r.at).toLocaleString('zh-TW')}</td><td>${r.text}</td></tr>`).join('')
     : '<tr><td>還沒有紀錄，去冒險吧！</td></tr>';
-  openPanel(`<h2>📖 成長紀錄</h2>
+  const g = gradeOf();
+  const nextGrade = g < 6 ? GRADE_NAMES[g + 1] : null;
+  // 層級：科目 → 年級 → 技能 → 熟練度 → 錯誤率
+  openPanel(`<h2>📖 學習進度</h2>
+    <div class="gradeNow">🎒 現在練到：<b>${gradeName()}</b>　年級總進度 ${gradeProgress()}%</div>
+    <div class="gradeBigBar"><i style="width:${gradeProgress()}%"></i></div>
+    <div class="subjTabs">${SUBJECTS.map(s =>
+      `<button class="subjTab" data-tab="${s.id}" style="background:${s.color}">${s.icon} ${s.name}</button>`).join('')}</div>
+    <div id="subjProgress"></div>
+    <p style="font-size:14px;color:#678">目前每科題庫 3 題，熟練度與錯誤率依實際答題紀錄計算（每題第一次作答）；其他技能題庫擴充中。</p>
+    <p class="gradeNote">⬆️ 升級條件：主科任務完成 ${mainDoneCount()}/${MAIN_TOTAL}（國語、數學、英語、自然、社會全部完成）
+    ＋ 通過升級考卷。${nextGrade
+      ? `<br>🚧 ${nextGrade}內容建置中：目前題庫是三年級內容，題庫補齊並通過升級考卷後才能正式升${nextGrade}，現在先把三年級練熟喔！`
+      : '<br>🏆 已是六年級，繼續挑戰更難的任務吧！'}</p>
+    <p class="gradeNote">🦊 墨狐進化階段（跟著年級走）：<br>
+    ${[3, 4, 5, 6].map(gr => `${gr === g ? '👉' : '・'} ${GRADE_NAMES[gr]}：${PET_STAGES[gr - 3]}${gr === g ? '（現在）' : ''}`).join('<br>')}</p>
     <p>🧒 ${save.player.name}　Lv.${save.player.level}　經驗 ${save.player.xp}/${save.player.level * 100}<br>
     🪙 金幣 ${save.player.coins}　⭐ 星星 ${save.player.stars}　🍖 飼料 ${save.player.food || 0}<br>
-    🦊 墨狐親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}<br>
-    ${SUBJECTS.map(s => `${s.icon} ${s.name}：${questState(s) === 'done' ? '✅ 已完成' : '尚未完成'}`).join('　')}</p>
+    🦊 墨狐親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}</p>
     <table class="rec">${rows}</table>`);
+  const selectTab = id => {
+    document.querySelectorAll('.subjTab').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+    $('subjProgress').innerHTML = subjectProgressHtml(subjectById(id));
+  };
+  document.querySelectorAll('.subjTab').forEach(b => b.onclick = () => selectTab(b.dataset.tab));
+  selectTab(todaySubject().id);
 }
 function showSave() {
   openPanel(`<h2>💾 存檔管理</h2>
@@ -600,7 +717,30 @@ function showSave() {
     <button class="bigBtn" id="sExport">匯出 JSON 備份</button>
     <button class="bigBtn" id="sImport">匯入 JSON</button>
     <input type="file" id="sFile" accept="application/json" style="display:none">
+    <hr>
+    <h2 style="font-size:22px">👨‍👩‍👧 家長設定・年級</h2>
+    <p>目前年級：<b id="parentGradeNow">${gradeName()}</b>。家長輸入 PIN 後可手動調整（例如孩子實際已升四年級）。<br>
+    <span style="font-size:14px;color:#678">家長 PIN 預設 2468。目前題庫為三年級內容，調整年級只改顯示與寵物進化階段標示。</span></p>
+    <input id="parentPin" type="password" inputmode="numeric" maxlength="8" placeholder="家長 PIN"
+      style="font-size:20px;padding:12px;border:3px solid #bfe3f2;border-radius:14px;width:160px;text-align:center">
+    <div id="gradeBtns" style="margin-top:8px">
+      ${[3, 4, 5, 6].map(gr => `<button class="bigBtn gradeSetBtn" data-grade="${gr}" disabled>${GRADE_NAMES[gr]}</button>`).join('')}
+    </div>
     <p style="font-size:14px;color:#678">兒童個人資料只存在本機，不會公開上傳。</p>`);
+  $('parentPin').oninput = e => {
+    const ok = e.target.value === '2468';
+    document.querySelectorAll('.gradeSetBtn').forEach(b => b.disabled = !ok);
+    if (ok) toast('家長 PIN 正確，可以調整年級');
+  };
+  document.querySelectorAll('.gradeSetBtn').forEach(b => b.onclick = () => {
+    save.player.grade = Number(b.dataset.grade);
+    save.pet.stage = save.player.grade - 3;
+    addRecord(save, `家長設定年級為${gradeName()}`);
+    persist();
+    $('parentGradeNow').textContent = gradeName();
+    toast(`已設定為${gradeName()}`);
+    bubble(`墨狐：我們現在是${gradeName()}的冒險者囉！`);
+  });
   $('sExport').onclick = () => { exportSave(save); toast('備份檔已下載'); };
   $('sImport').onclick = () => $('sFile').click();
   $('sFile').onchange = async e => {
@@ -825,7 +965,27 @@ if ('serviceWorker' in navigator && window.location.protocol.startsWith('http') 
 window.__odyssey = { player, mohu, save, startAdventure, showSubjects, showHome, navigateTo, findPath, SUBJECTS, THREE,
   enterBase, exitBase, feedMohu, joy, keys, nearestBasePoint, nearBaseDoor, BASE_DOOR,
   get navActive() { return !!nav; }, get screen() { return screen; }, get location() { return location; } };
-if (params.get('autotest') === 'base-shot') {
+if (params.get('autotest') === 'grade') {
+  setTimeout(() => {
+    // 模擬已練國語（注音答對2/2、詞語答錯）與數學部分，驗證掌握度計算
+    save.quests.chinese01 = 'done';
+    save.stats = { chinese: { '注音辨讀': { attempts: 2, correct: 2 }, '詞語用字': { attempts: 1, correct: 0 } },
+      math: { '加減計算': { attempts: 1, correct: 1 } } };
+    persist();
+    const stored = JSON.parse(localStorage.getItem('island-odyssey-save'));
+    const badge = $('gradeBadge').textContent;
+    showRecord();
+    document.querySelector('[data-tab="chinese"]').click();
+    const bars = document.querySelectorAll('.subjTab').length;
+    const masteryBars = document.querySelectorAll('.masteryBar').length;
+    const topics = document.querySelectorAll('.skillCard').length;
+    document.body.dataset.testResult =
+      `grade-badge:${badge}|grade-fill:${$('gradeFill').style.width}|subj-bars:${bars}|mastery-bars:${masteryBars}` +
+      `|topics:${topics}|chinese-mastery:${subjectMastery(subjectById('chinese')).pct}` +
+      `|stored-grade:${stored.player.grade}|stored-version:${stored.version}|panel:${$('panelContent').textContent.includes('技能清單')}` +
+      `|error-rate:${$('panelContent').textContent.includes('錯誤率 100%')}|weak:${document.querySelectorAll('.skillCard.weak').length}`;
+  }, 700);
+} else if (params.get('autotest') === 'base-shot') {
   setTimeout(() => {
     save.player.food = 3; persist();
     enterBase();

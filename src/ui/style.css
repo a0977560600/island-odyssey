@@ -28,3 +28,40 @@ html,body{margin:0;height:100%;overflow:hidden;font-family:"PingFang TC","Micros
 #fatal{position:fixed;inset:0;background:#fff;color:#17324a;z-index:30;padding:40px;font-size:19px;line-height:1.7}
 table.rec{width:100%;border-collapse:collapse;font-size:16px}table.rec td{padding:7px 4px;border-bottom:1px solid #e3edf3}
 @media (max-width:640px){#xpBar{width:104px}#hint{display:none}#petBubble{bottom:calc(176px + env(safe-area-inset-bottom));font-size:15px}}
+
+/* ===== 3.0 兒童 UX：直式優先、大按鈕、三層介面 ===== */
+.hidden{display:none!important}
+#npcTag{position:absolute;transform:translate(-50%,-100%);background:#fff;border:3px solid #ffd94d;border-radius:999px;padding:6px 14px;font-weight:900;font-size:16px;box-shadow:0 4px 12px rgba(0,0,0,.25);white-space:nowrap;pointer-events:none}
+#homeScreen{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:9px;background:linear-gradient(180deg,transparent,rgba(20,60,90,.38) 22%)}
+#todayCard{background:rgba(255,253,244,.96);border:4px solid #ffd94d;border-radius:24px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.25);text-align:center;color:#17324a}
+#todayTitle{font-size:17px;font-weight:900;color:#e2607a}
+#todayQuest{font-size:22px;font-weight:900;margin:2px 0}
+#todayReward{font-size:15px;font-weight:700;color:#5a7a8c}
+#btnStartToday{margin-top:7px;width:100%;padding:14px;font-size:22px;font-weight:900;border:none;border-radius:20px;background:linear-gradient(180deg,#7ee08a,#35b558);color:#fff;text-shadow:0 2px 3px rgba(0,0,0,.25);box-shadow:0 6px 0 #23803c,0 10px 18px rgba(0,0,0,.25);cursor:pointer}
+#btnStartToday:active{transform:translateY(4px);box-shadow:0 2px 0 #23803c}
+#modeRow{display:flex;gap:9px}
+.modeBtn{flex:1;padding:9px;font-size:17px;font-weight:900;border:3px solid #fff;border-radius:16px;background:rgba(255,255,255,.75);color:#456;cursor:pointer}
+.modeBtn.active{background:linear-gradient(180deg,#ffd94d,#ffb340);color:#5a3a00}
+#subjectRow{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.subjBtn{padding:9px 4px;font-size:18px;font-weight:900;border:3px solid #fff;border-radius:18px;color:#17324a;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.18)}
+.subjBtn small{display:block;font-size:13px;font-weight:800;opacity:.75;margin-top:2px}
+.subjBtn.aux{opacity:.92;font-size:17px}
+#funcRow{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+#funcRow button{padding:7px 2px;font-size:22px;border:3px solid #fff;border-radius:18px;background:rgba(255,255,255,.92);cursor:pointer}
+#funcRow button span{display:block;font-size:16px;font-weight:900;color:#17324a}
+#subjectScreen{position:fixed;inset:0;z-index:6;overflow:auto;padding:calc(16px + env(safe-area-inset-top)) 14px 24px;background:linear-gradient(180deg,#8fd4f2,#dff6ff)}
+#subjectScreen h1{text-align:center;color:#17324a;font-size:30px;margin:8px 0 14px;text-shadow:0 2px 0 #fff}
+#subjectCards{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:640px;margin:0 auto}
+.subjCard{border:4px solid #fff;border-radius:24px;padding:16px 12px;text-align:center;cursor:pointer;color:#17324a;box-shadow:0 6px 16px rgba(0,0,0,.18);position:relative}
+.subjCard .icon{font-size:46px}.subjCard .name{font-size:26px;font-weight:900}
+.subjCard .pet{font-size:15px;font-weight:800;opacity:.8}.subjCard .rec{font-size:15px;font-weight:800;margin-top:5px}
+.subjCard .bar{height:12px;background:rgba(255,255,255,.7);border-radius:8px;overflow:hidden;margin-top:8px}
+.subjCard .bar i{display:block;height:100%;background:linear-gradient(90deg,#ffb340,#ff7a59)}
+.subjCard .todo{position:absolute;top:8px;right:8px;background:#e2607a;color:#fff;font-size:13px;font-weight:900;border-radius:999px;padding:3px 10px}
+#btnSubjectBack{display:block;margin:16px auto 0;padding:15px 34px;font-size:20px}
+.battleBar{height:18px;background:#e3edf3;border-radius:10px;overflow:hidden;margin:6px 0}
+.battleBar i{display:block;height:100%;transition:width .45s}
+#monsterHp i{background:linear-gradient(90deg,#ff7a9c,#e2607a)}
+#comboText{font-size:20px;font-weight:900;color:#e2607a;min-height:28px}
+@media (min-width:760px){#homeScreen{left:50%;right:auto;transform:translateX(-50%);width:560px}}
+@media (max-width:640px){#petBubble{bottom:auto;top:calc(108px + env(safe-area-inset-top))}#topButtons{top:calc(52px + env(safe-area-inset-top))}#topButtons button{padding:8px 10px;font-size:14px}}

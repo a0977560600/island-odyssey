@@ -7,6 +7,8 @@ import { loadSave, storeSave, exportSave, importSave, addRecord, gainXp, SAVE_VE
 
 const $ = id => document.getElementById(id);
 const save = loadSave();
+const params = new URLSearchParams(location.search);
+const AUTOTEST = params.get('autotest') === '1';
 
 // WebGL2 相容檢測
 const testCanvas = document.createElement('canvas');
@@ -39,11 +41,12 @@ const base = createBase();
 scene.add(base.group);
 
 const player = createPlayer({ gender: save.player.gender });
-player.group.position.set(0, 0, 7);
+player.group.position.set(-2.4, 0, 8.6);
+player.group.rotation.y = .25;
 scene.add(player.group);
 
 const mohu = createMohu();
-mohu.group.position.set(1.6, 0, 8.4);
+mohu.group.position.set(-.9, 0, 9.4);
 scene.add(mohu.group);
 
 const npc = createNPC();
@@ -51,12 +54,99 @@ npc.group.position.set(-3.4, 0, 3.4);
 npc.group.rotation.y = .7;
 scene.add(npc.group);
 
-// ---------- HUD ----------
+// 回合制挑戰小怪（程序化原創模型，戰鬥時出現）
+const monster = new THREE.Group();
+{
+  const m = c => new THREE.MeshStandardMaterial({ color: c, roughness: .8 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(.62, 20, 16), m(0x8a6fe8));
+  body.position.y = .75; body.scale.y = 1.1; body.castShadow = true; monster.add(body);
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(.11, 12, 10), m(0xffffff));
+    eye.position.set(.24 * s, .95, .55); monster.add(eye);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(.055, 10, 8), m(0x222244));
+    pupil.position.set(.24 * s, .95, .65); monster.add(pupil);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(.14, .5, 10), m(0xffd94d));
+    horn.position.set(.34 * s, 1.55, 0); horn.rotation.z = -.3 * s; monster.add(horn);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(.2, 12, 10), m(0x6a4fd0));
+    foot.position.set(.3 * s, .14, .25); monster.add(foot);
+  }
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(.16, .045, 8, 16, Math.PI), m(0x442266));
+  mouth.position.set(0, .62, .58); mouth.rotation.z = Math.PI; monster.add(mouth);
+}
+monster.position.set(-5.6, 0, 1.6);
+monster.visible = false;
+scene.add(monster);
+
+// 技能光球
+const skillBall = new THREE.Mesh(new THREE.SphereGeometry(.22, 14, 12),
+  new THREE.MeshStandardMaterial({ color: 0xffd94d, emissive: 0xffb340, emissiveIntensity: 1.6 }));
+skillBall.visible = false;
+scene.add(skillBall);
+let skillAnim = null;
+
+// ---------- 科目與任務資料（主科優先，生活輔助） ----------
+const SUBJECTS = [
+  { id: 'chinese', quest: 'chinese01', name: '國語', island: '故事森林・魔法圖書城', icon: '📚', pet: '墨狐', color: '#ffe3ec', main: true,
+    title: '注音小挑戰', reward: { xp: 60, coins: 40, stars: 3, food: 2 },
+    questions: [
+      { q: '「蘋果」的「蘋」，注音是哪一個？', options: ['ㄆㄧㄥˊ', 'ㄆㄧㄣˊ', 'ㄅㄧㄥˊ'], answer: 0, hint: '想一想：平平安安的「平」，和「蘋」聲音很像喔。' },
+      { q: '「學校」的「學」，注音是哪一個？', options: ['ㄒㄩㄝˊ', 'ㄒㄧㄠˋ', 'ㄕㄩㄝˊ'], answer: 0, hint: '跟「雪」聲音接近，但是聲調不一樣。' },
+      { q: '哪一個詞語用字正確？', options: ['在見', '再見', '在建'], answer: 1, hint: '下次「再」見面，要用「再」喔。' },
+    ] },
+  { id: 'math', quest: 'math01', name: '數學', island: '齒輪王國・數字工廠', icon: '🔢', pet: '齒輪兔', color: '#d9f0ff', main: true,
+    title: '數字小挑戰', reward: { xp: 50, coins: 35, stars: 2, food: 2 },
+    questions: [
+      { q: '25 + 17 = ？', options: ['32', '42', '52'], answer: 1, hint: '先算 25 + 10 = 35，再加 7。' },
+      { q: '6 × 4 = ？', options: ['20', '24', '28'], answer: 1, hint: '6 連加 4 次：6、12、18、24。' },
+      { q: '哪一個數字最大？', options: ['909', '990', '900'], answer: 1, hint: '先比百位，再比十位。' },
+    ] },
+  { id: 'english', quest: 'english01', name: '英語', island: '天空群島・音樂塔', icon: '🎵', pet: '音羽鳥', color: '#fff3c9', main: true,
+    title: '單字小挑戰', reward: { xp: 50, coins: 35, stars: 2, food: 2 },
+    questions: [
+      { q: '哪一個單字是「蘋果」的意思？', options: ['apple', 'banana', 'cat'], answer: 0, hint: 'a 開頭，紅紅圓圓的水果。' },
+      { q: '哪一個單字是「狗」的意思？', options: ['fish', 'dog', 'bird'], answer: 1, hint: '汪汪叫的動物，d 開頭。' },
+      { q: '「謝謝」用英語怎麼說？', options: ['Hello', 'Goodbye', 'Thank you'], answer: 2, hint: '別人幫忙時說的禮貌話。' },
+    ] },
+  { id: 'nature', quest: 'nature01', name: '自然', island: '生命森林・生態秘境', icon: '🌿', pet: '花芽鹿', color: '#dcf7dc', main: true,
+    title: '自然小挑戰', reward: { xp: 45, coins: 30, stars: 2, food: 2 },
+    questions: [
+      { q: '植物長大最需要什麼？', options: ['陽光和水', '糖果', '電視'], answer: 0, hint: '想一想花草在窗邊的樣子。' },
+      { q: '磁鐵可以吸住哪一個？', options: ['木頭', '鐵釘', '橡皮擦'], answer: 1, hint: '磁鐵喜歡鐵做的東西。' },
+      { q: '蝴蝶小時候是什麼？', options: ['毛毛蟲', '小鳥', '蝌蚪'], answer: 0, hint: '牠會先結蛹，再變成蝴蝶。' },
+    ] },
+  { id: 'social', quest: 'social01', name: '社會', island: '歷史遺跡・地理探索', icon: '🗺️', pet: '地圖龜', color: '#ffe9d6', main: true,
+    title: '家鄉小挑戰', reward: { xp: 45, coins: 30, stars: 2, food: 2 },
+    questions: [
+      { q: '地圖上「上」通常是哪一個方向？', options: ['北方', '南方', '東方'], answer: 0, hint: '記住口訣：上北下南。' },
+      { q: '過馬路時應該看什麼燈？', options: ['行人綠燈', '紅燈', '隨便走'], answer: 0, hint: '綠色小人走路時才可以過。' },
+      { q: '圖書館裡應該怎麼樣？', options: ['大聲唱歌', '安靜看書', '跑來跑去'], answer: 1, hint: '不吵到別人看書喔。' },
+    ] },
+  { id: 'life', quest: 'life01', name: '生活', island: '溫暖小鎮・情緒花園', icon: '☀️', pet: '陽心犬', color: '#f3e8ff', main: false,
+    title: '生活小挑戰', reward: { xp: 40, coins: 25, stars: 2, food: 3 },
+    questions: [
+      { q: '吃飯前要先做什麼？', options: ['洗手', '玩手機', '睡覺'], answer: 0, hint: '把手上的細菌洗掉。' },
+      { q: '朋友難過時，你可以怎麼做？', options: ['笑他', '陪他說說話', '不理他'], answer: 1, hint: '溫柔陪伴最有力量。' },
+      { q: '哪一個是健康的食物？', options: ['蔬菜', '糖果', '汽水'], answer: 0, hint: '綠綠的，幫助身體長大。' },
+    ] },
+];
+const subjectById = id => SUBJECTS.find(s => s.id === id);
+const questState = s => save.quests[s.quest] || 'available';
+const progressOf = s => questState(s) === 'done' ? 100 : questState(s) === 'active' ? 50 : 0;
+function todaySubject() {
+  return SUBJECTS.find(s => s.main && questState(s) !== 'done')
+    || SUBJECTS.find(s => questState(s) !== 'done') || SUBJECTS[0];
+}
+
+// ---------- HUD / 共用 ----------
 function refreshHud() {
   $('levelText').textContent = `Lv.${save.player.level} ${save.player.name}`;
   $('xpFill').style.width = `${save.player.xp / (save.player.level * 100) * 100}%`;
-  $('coinText').textContent = `🪙 ${save.player.coins}　⭐ ${save.player.stars}`;
+  $('coinText').textContent = `🪙 ${save.player.coins}　⭐ ${save.player.stars}　🍖 ${save.player.food || 0}`;
   $('btnLow').textContent = save.settings.lowPerf ? '🌿 低效能：開' : '🌿 低效能';
+  const t = todaySubject();
+  $('todayQuest').textContent = `${t.name}・${t.title}${questState(t) === 'done' ? '（已完成，再玩一次）' : ''}`;
+  $('todayReward').textContent = `獎勵：${t.reward.xp} 經驗・${t.reward.coins} 金幣・${t.reward.food} 飼料`;
+  $('npcTag').textContent = `❗ 村長爺爺・${t.name}任務`;
 }
 let toastTimer;
 function toast(msg) {
@@ -64,34 +154,190 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
 }
 function bubble(msg) { $('petBubble').textContent = msg; }
-function persist() { storeSave(save); refreshHud(); }
-
-// ---------- 面板 ----------
+function persist() { storeSave(save); refreshHud(); renderSubjectRow(); }
 function openPanel(html) { $('panelContent').innerHTML = html; $('panel').classList.remove('hidden'); }
-function closePanel() { $('panel').classList.add('hidden'); }
+function closePanel() { $('panel').classList.add('hidden'); monster.visible = false; }
 $('panelClose').onclick = closePanel;
 $('panel').addEventListener('click', e => { if (e.target === $('panel')) closePanel(); });
 
-const QUEST = {
-  questions: [
-    { q: '「蘋果」的「蘋」，注音是哪一個？', options: ['ㄆㄧㄥˊ', 'ㄆㄧㄣˊ', 'ㄅㄧㄥˊ'], answer: 0, hint: '想一想：平平安安的「平」，和「蘋」聲音很像喔。' },
-    { q: '「學校」的「學」，注音是哪一個？', options: ['ㄒㄩㄝˊ', 'ㄒㄧㄠˋ', 'ㄕㄩㄝˊ'], answer: 0, hint: '跟「雪」聲音接近，但是聲調不一樣。' },
-    { q: '哪一個詞語用字正確？', options: ['在見', '再見', '在建'], answer: 1, hint: '下次「再」見面，要用「再」喔。' },
-  ],
-  reward: { xp: 60, coins: 40, stars: 3, petIntimacy: 5 },
-};
+// ---------- 三層介面切換 ----------
+let screen = 'home'; // home | subjects | world
+function showHome() {
+  screen = 'home';
+  $('homeScreen').classList.remove('hidden');
+  $('subjectScreen').classList.add('hidden');
+  $('npcTag').classList.add('hidden');
+  applyMode();
+  refreshHud();
+  bubble('墨狐：點「開始今日冒險」，我帶你去！');
+}
+function showSubjects() {
+  screen = 'subjects';
+  $('homeScreen').classList.add('hidden');
+  $('subjectScreen').classList.remove('hidden');
+  renderSubjectCards();
+}
+function showWorld() {
+  screen = 'world';
+  $('homeScreen').classList.add('hidden');
+  $('subjectScreen').classList.add('hidden');
+  $('npcTag').classList.remove('hidden');
+}
+function renderSubjectRow() {
+  $('subjectRow').innerHTML = SUBJECTS.map(s =>
+    `<button class="subjBtn ${s.main ? '' : 'aux'}" data-subj="${s.id}" style="background:${s.color}">${s.icon} ${s.name}<small>${questState(s) === 'done' ? '✅ 已完成' : '今日推薦：' + s.title}</small></button>`).join('')
+;
+  document.querySelectorAll('[data-subj]').forEach(b => b.onclick = () => startAdventure(b.dataset.subj));
+}
+function renderSubjectCards() {
+  $('subjectCards').innerHTML = SUBJECTS.map(s => `
+    <button class="subjCard" data-card="${s.id}" style="background:${s.color}">
+      ${questState(s) !== 'done' ? '<span class="todo">未完成</span>' : ''}
+      <div class="icon">${s.icon}</div><div class="name">${s.name}</div>
+      <div class="pet">${s.island}<br>夥伴：${s.pet}</div>
+      <div class="rec">今日推薦：${s.title}</div>
+      <div class="bar"><i style="width:${progressOf(s)}%"></i></div>
+      <div class="pet">進度 ${progressOf(s)}%</div>
+    </button>`).join('');
+  document.querySelectorAll('[data-card]').forEach(b => b.onclick = () => startAdventure(b.dataset.card));
+}
+$('btnSubjectBack').onclick = showHome;
+$('btnAllSubjects').onclick = showSubjects;
+$('btnHome').onclick = () => { cancelNav(); closePanel(); showHome(); };
 
-function startQuest() {
-  if (save.quests.chinese01 === 'done') {
-    openPanel(`<h2>👴 村長爺爺</h2><p>你已經完成注音小挑戰了，真厲害！下一座島的大門正在準備中，先陪墨狐在基地玩耍吧。</p>
-      <button class="bigBtn" onclick="document.getElementById('panelClose').click()">好的</button>`);
+// 模式切換（預設自動冒險）
+function applyMode() {
+  const free = save.settings.mode === 'free';
+  $('modeAuto').classList.toggle('active', !free);
+  $('modeFree').classList.toggle('active', free);
+  const showJoy = free && screen !== 'subjects';
+  $('joystick').classList.toggle('hidden', !showJoy);
+  $('btnInteract').classList.toggle('hidden', !showJoy);
+  $('hint').classList.toggle('hidden', !showJoy);
+  if (free && screen === 'home') $('homeScreen').classList.add('hidden');
+  if (!free && screen === 'home') $('homeScreen').classList.remove('hidden');
+}
+$('modeAuto').onclick = () => { save.settings.mode = 'auto'; persist(); applyMode(); bubble('墨狐：自動冒險模式，點任務我帶你去！'); };
+$('modeFree').onclick = () => { save.settings.mode = 'free'; persist(); showWorld(); applyMode(); bubble('墨狐：自由探索模式，用搖桿走走看，點村長爺爺也能自動前往！'); };
+
+// 首頁四功能
+document.querySelectorAll('[data-func]').forEach(b => b.onclick = () => {
+  const f = b.dataset.func;
+  if (f === 'pet') {
+    openPanel(`<h2>🦊 我的寵物・墨狐</h2><p>三年級幼年型態<br>親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}<br>🍖 飼料庫存：${save.player.food || 0} 包（完成任務可以得到）</p>
+      <button class="bigBtn" id="feedBtn">🍖 餵飼料</button><button class="bigBtn" id="playBtn">🎈 一起玩</button>`);
+    $('feedBtn').onclick = () => {
+      if ((save.player.food || 0) < 1) { toast('飼料不夠，先完成任務賺飼料吧！'); return; }
+      save.player.food--; save.pet.hunger = Math.min(100, save.pet.hunger + 15);
+      save.pet.intimacy = Math.min(100, save.pet.intimacy + 2);
+      addRecord(save, '餵墨狐吃飼料，親密度 +2'); persist(); mohu.hop(); toast('墨狐吃得好開心！');
+    };
+    $('playBtn').onclick = () => { closePanel(); petInteract(); };
+  } else if (f === 'bag') {
+    openPanel(`<h2>🎒 背包</h2><p>🪙 金幣 ${save.player.coins}<br>⭐ 星星 ${save.player.stars}<br>🍖 飼料 ${save.player.food || 0} 包</p>
+      <p>完成科目任務可以賺金幣和飼料，商店即將開放。</p>`);
+  } else if (f === 'dex') {
+    openPanel(`<h2>📚 寵物圖鑑</h2><p>${SUBJECTS.map(s =>
+      `${s.icon} ${s.name}・${s.pet}：${s.id === 'chinese' ? '✅ 已收集（陪伴中）' : '🔒 練習' + s.name + '慢慢收集'}`).join('<br>')}</p>`);
+  } else {
+    openPanel(`<h2>🏡 星光冒險基地</h2><p>這裡是你的基地，可以休息、陪墨狐玩耍、看成長紀錄。房屋裝飾功能即將開放。</p>
+      <button class="bigBtn" id="baseRecord">📖 看成長紀錄</button>`);
+    $('baseRecord').onclick = showRecord;
+  }
+});
+
+// ---------- 自動導航（A* 網格尋路 + 發光路徑 + 抵達觸發） ----------
+const pathGroup = new THREE.Group();
+scene.add(pathGroup);
+let nav = null; // { points:[Vector3], i, onArrive, subject }
+function findPath(from, to) {
+  const step = 1, R = 15;
+  const key = (x, z) => `${x},${z}`;
+  const blocked = (x, z) => {
+    if (Math.hypot(x, z) > R) return true;
+    return base.colliders.some(c => Math.hypot(x - c.x, z - c.z) < c.r + .55);
+  };
+  const start = [Math.round(from.x), Math.round(from.z)];
+  const goal = [Math.round(to.x), Math.round(to.z)];
+  if (blocked(goal[0], goal[1])) return null;
+  const open = new Map([[key(...start), { x: start[0], z: start[1], g: 0, f: 0, parent: null }]]);
+  const seen = new Map();
+  const h = (x, z) => Math.hypot(x - goal[0], z - goal[1]);
+  let guard = 0;
+  while (open.size && guard++ < 4000) {
+    let cur = null;
+    for (const n of open.values()) if (!cur || n.f < cur.f) cur = n;
+    open.delete(key(cur.x, cur.z));
+    seen.set(key(cur.x, cur.z), cur);
+    if (cur.x === goal[0] && cur.z === goal[1]) {
+      const pts = [];
+      for (let n = cur; n; n = n.parent) pts.unshift(new THREE.Vector3(n.x, 0, n.z));
+      pts.push(to.clone());
+      return pts;
+    }
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const nx = cur.x + dx, nz = cur.z + dz, k = key(nx, nz);
+      if (blocked(nx, nz) || seen.has(k)) continue;
+      const g = cur.g + Math.hypot(dx, dz);
+      const old = open.get(k);
+      if (!old || g < old.g) open.set(k, { x: nx, z: nz, g, f: g + h(nx, nz), parent: cur });
+    }
+  }
+  return null;
+}
+function drawPath(points) {
+  pathGroup.clear();
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffd94d, emissive: 0xffb340, emissiveIntensity: 1.2 });
+  for (let i = 0; i < points.length; i++) {
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(.17, 10, 8), mat);
+    dot.position.set(points[i].x, .22, points[i].z);
+    pathGroup.add(dot);
+  }
+}
+function cancelNav() { nav = null; pathGroup.clear(); }
+function navigateTo(dest, subject, onArrive) {
+  const pts = findPath(player.group.position, dest);
+  if (!pts || pts.length < 2) {
+    // 尋路失敗替代方案：直接傳送到任務入口
+    bubble('墨狐：路有點難走，我用星光傳送帶你過去！');
+    player.group.position.copy(dest);
+    mohu.group.position.set(dest.x + 1.2, 0, dest.z + 1);
+    cancelNav();
+    setTimeout(onArrive, 350);
     return;
   }
-  save.quests.chinese01 = 'active'; persist();
-  let idx = 0;
-  const showQ = () => {
-    const item = QUEST.questions[idx];
-    openPanel(`<h2>📚 國語任務：注音小挑戰（${idx + 1}/${QUEST.questions.length}）</h2>
+  drawPath(pts);
+  nav = { points: pts, i: 1, onArrive, subject };
+  bubble(`墨狐：跟著發光的路走，我們去找村長爺爺做${subject.name}任務！`);
+}
+
+// 開始冒險：首頁 1 次點擊 / 科目卡 1 次點擊，直接自動導航
+function startAdventure(subjectId) {
+  const s = subjectById(subjectId) || todaySubject();
+  closePanel();
+  showWorld();
+  applyMode();
+  const dest = npc.group.position.clone().add(new THREE.Vector3(1.9, 0, 1.4));
+  if (player.group.position.distanceTo(dest) < 1.2) { startBattle(s); return; }
+  navigateTo(dest, s, () => startBattle(s));
+}
+$('btnStartToday').onclick = () => startAdventure(todaySubject().id);
+
+// ---------- 回合制答題戰鬥 ----------
+function startBattle(s) {
+  cancelNav();
+  monster.visible = true;
+  monster.position.set(npc.group.position.x - 2.2, 0, npc.group.position.z - 1.8);
+  monster.lookAt(player.group.position.x, 0, player.group.position.z);
+  if (questState(s) !== 'done') { save.quests[s.quest] = 'active'; persist(); }
+  let idx = 0, combo = 0, hp = 100;
+  const dmg = Math.ceil(100 / s.questions.length);
+  const render = (msg = '') => {
+    const item = s.questions[idx];
+    openPanel(`<h2>${s.icon} ${s.name}任務・${s.title}</h2>
+      <p>🦊 墨狐 VS 👾 搗蛋小怪（第 ${idx + 1}/${s.questions.length} 回合）</p>
+      <div class="battleBar" id="monsterHp"><i style="width:${hp}%"></i></div>
+      <div id="comboText">${combo >= 2 ? `🔥 連擊 x${combo}！` : ''} ${msg}</div>
       <p><b>${item.q}</b></p><div id="opts"></div><p id="qHint"></p>`);
     const box = $('opts');
     item.options.forEach((opt, i) => {
@@ -99,33 +345,49 @@ function startQuest() {
       b.className = 'opt'; b.textContent = opt;
       b.onclick = () => {
         if (i === item.answer) {
-          b.classList.add('right'); bubble('墨狐：答對了！你好厲害！');
-          setTimeout(() => { idx++; idx < QUEST.questions.length ? showQ() : finishQuest(); }, 650);
+          b.classList.add('right');
+          combo++; hp = Math.max(0, hp - dmg - (combo >= 2 ? 5 : 0));
+          mohu.hop();
+          skillBall.position.copy(mohu.group.position).add(new THREE.Vector3(0, .9, 0));
+          skillBall.visible = true;
+          skillAnim = { from: skillBall.position.clone(), to: monster.position.clone().add(new THREE.Vector3(0, .8, 0)), t: 0 };
+          bubble(combo >= 2 ? `墨狐：連擊 x${combo}！技能大爆發！` : '墨狐：答對了！技能攻擊！');
+          setTimeout(() => { idx++; idx < s.questions.length ? render('打中了！') : finishBattle(s); }, AUTOTEST ? 60 : 750);
         } else {
-          b.classList.add('wrong'); $('qHint').textContent = '💡 ' + item.hint;
-          bubble('墨狐：沒關係，再想一想，我陪你！');
+          b.classList.add('wrong'); combo = 0;
+          $('qHint').textContent = '💡 ' + item.hint + '（答錯不扣金幣，再試一次）';
+          bubble('墨狐：沒關係，我陪你再想一想！');
         }
       };
       box.appendChild(b);
     });
   };
-  openPanel(`<h2>👴 村長爺爺</h2><p>小冒險者，國語島的文字森林需要你的幫忙！先完成注音小挑戰，證明你的力量吧。答錯沒關係，墨狐會給你提示。</p>
-    <button class="bigBtn" id="qStart">開始挑戰</button>`);
-  $('qStart').onclick = showQ;
+  openPanel(`<h2>👴 村長爺爺</h2><p>小冒險者，${s.name}島的搗蛋小怪出現了！用答題幫墨狐施展技能打敗牠。答錯沒關係，會有提示，不扣金幣。</p>
+    <p>🎁 獎勵：${s.reward.xp} 經驗・${s.reward.coins} 金幣・${s.reward.food} 飼料</p>
+    <button class="bigBtn" id="qStart" style="font-size:21px;padding:16px 30px">⚔️ 開始挑戰</button>`);
+  $('qStart').onclick = () => render();
+  if (AUTOTEST) setTimeout(() => $('qStart') && $('qStart').click(), 80);
 }
-
-function finishQuest() {
-  const r = QUEST.reward;
-  save.quests.chinese01 = 'done';
+function finishBattle(s) {
+  const r = s.reward;
+  const first = questState(s) !== 'done';
+  save.quests[s.quest] = 'done';
   save.player.coins += r.coins; save.player.stars += r.stars;
-  save.pet.intimacy = Math.min(100, save.pet.intimacy + r.petIntimacy);
+  save.player.food = (save.player.food || 0) + r.food;
+  save.pet.intimacy = Math.min(100, save.pet.intimacy + 5);
   const leveled = gainXp(save, r.xp);
-  addRecord(save, `完成國語任務「注音小挑戰」，獲得 ${r.xp} 經驗、${r.coins} 金幣、${r.stars} 星星`);
+  addRecord(save, `完成${s.name}任務「${s.title}」，獲得 ${r.xp} 經驗、${r.coins} 金幣、${r.food} 飼料`);
   if (leveled) addRecord(save, `冒險等級提升到 Lv.${save.player.level}`);
-  persist(); mohu.hop();
-  bubble('墨狐：任務完成！我們變強了！');
-  openPanel(`<h2>🎉 任務完成！</h2><p>獲得 <b>${r.xp} 經驗</b>、<b>${r.coins} 金幣</b>、<b>${r.stars} 星星</b>，墨狐親密度 +${r.petIntimacy}。${leveled ? `<br>⭐ 升級了！現在是 Lv.${save.player.level}` : ''}</p>
-    <button class="bigBtn" onclick="document.getElementById('panelClose').click()">太棒了</button>`);
+  persist(); mohu.hop(); monster.visible = false;
+  bubble('墨狐：打贏了！我們變強了！');
+  const next = todaySubject();
+  openPanel(`<h2>🎉 任務完成！</h2>
+    <p>獲得 <b>${r.xp} 經驗</b>、<b>${r.coins} 金幣</b>、<b>${r.stars} 星星</b>、<b>${r.food} 飼料</b>，墨狐親密度 +5。${leveled ? `<br>⭐ 升級了！現在是 Lv.${save.player.level}` : ''}${first ? '' : '<br>（複習完成，獎勵照樣給你）'}</p>
+    <button class="bigBtn" id="btnNext" style="font-size:20px;padding:15px 24px">▶ 下一關：${next.name}・${next.title}</button>
+    <button class="bigBtn" id="btnBackHome" style="font-size:20px;padding:15px 24px">🏠 回首頁</button>`);
+  $('btnNext').onclick = () => startAdventure(next.id);
+  $('btnBackHome').onclick = () => { closePanel(); showHome(); };
+  if (AUTOTEST) document.body.dataset.battleDone = s.id;
 }
 
 function petInteract() {
@@ -134,27 +396,25 @@ function petInteract() {
   save.pet.mood = Math.min(100, save.pet.mood + 3);
   addRecord(save, '和墨狐玩耍，親密度 +1');
   persist();
-  bubble(['墨狐：嘿嘿，好癢喔！', '墨狐：最喜歡跟你一起冒險了！', '墨狐：我們去接下一個任務吧！'][Math.floor(Math.random() * 3)]);
+  bubble(['墨狐：嘿嘿，好癢喔！', '墨狐：最喜歡跟你一起冒險了！', '墨狐：點開始今日冒險，我帶你去！'][Math.floor(Math.random() * 3)]);
 }
-
 function showRecord() {
   const rows = save.records.length
     ? save.records.map(r => `<tr><td>${new Date(r.at).toLocaleString('zh-TW')}</td><td>${r.text}</td></tr>`).join('')
     : '<tr><td>還沒有紀錄，去冒險吧！</td></tr>';
   openPanel(`<h2>📖 成長紀錄</h2>
     <p>🧒 ${save.player.name}　Lv.${save.player.level}　經驗 ${save.player.xp}/${save.player.level * 100}<br>
-    🪙 金幣 ${save.player.coins}　⭐ 星星 ${save.player.stars}<br>
-    🦊 墨狐（三年級幼年型態）親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}<br>
-    📚 國語任務：${save.quests.chinese01 === 'done' ? '已完成' : '尚未完成'}</p>
+    🪙 金幣 ${save.player.coins}　⭐ 星星 ${save.player.stars}　🍖 飼料 ${save.player.food || 0}<br>
+    🦊 墨狐親密度 ${save.pet.intimacy}　心情 ${save.pet.mood}　飽食 ${save.pet.hunger}<br>
+    ${SUBJECTS.map(s => `${s.icon} ${s.name}：${questState(s) === 'done' ? '✅ 已完成' : '尚未完成'}`).join('　')}</p>
     <table class="rec">${rows}</table>`);
 }
-
 function showSave() {
   openPanel(`<h2>💾 存檔管理</h2>
-    <p>存檔版本 v${SAVE_VERSION}，會自動儲存在這支手機裡。換手機前請先匯出備份。</p>
+    <p>存檔版本 v${SAVE_VERSION}，自動儲存在這支手機裡。換手機前請先匯出備份。</p>
     <button class="bigBtn" id="sExport">匯出 JSON 備份</button>
     <button class="bigBtn" id="sImport">匯入 JSON</button>
-    <input type="file" id="sFile" accept="application/json" class="hidden" style="display:none">
+    <input type="file" id="sFile" accept="application/json" style="display:none">
     <p style="font-size:14px;color:#678">兒童個人資料只存在本機，不會公開上傳。</p>`);
   $('sExport').onclick = () => { exportSave(save); toast('備份檔已下載'); };
   $('sImport').onclick = () => $('sFile').click();
@@ -162,11 +422,10 @@ function showSave() {
     if (!e.target.files[0]) return;
     try {
       const loaded = await importSave(e.target.files[0]);
-      Object.assign(save, loaded); persist(); closePanel(); toast('存檔匯入成功！');
+      Object.assign(save, loaded); persist(); closePanel(); showHome(); toast('存檔匯入成功！');
     } catch { toast('匯入失敗，檔案格式不正確'); }
   };
 }
-
 $('btnRecord').onclick = showRecord;
 $('btnSave').onclick = showSave;
 $('btnLow').onclick = () => {
@@ -193,8 +452,6 @@ canvas.addEventListener('pointerup', e => {
   dragging = false;
   if (performance.now() - downAt < 260 && Math.hypot(e.clientX - downX, e.clientY - downY) < 8) tapAt(e);
 });
-
-// 點擊墨狐 / NPC 互動（Raycaster）
 const ray = new THREE.Raycaster();
 function tapAt(e) {
   const ndc = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
@@ -204,14 +461,14 @@ function tapAt(e) {
   let o = hits[0].object;
   while (o.parent && o !== mohu.group && o !== npc.group) o = o.parent;
   if (o === mohu.group) petInteract();
-  else if (o === npc.group) startQuest();
+  else if (o === npc.group) startAdventure(todaySubject().id); // 點 NPC 自動導航前往
 }
 $('btnInteract').onclick = () => {
   const dNpc = player.group.position.distanceTo(npc.group.position);
   const dPet = player.group.position.distanceTo(mohu.group.position);
-  if (dNpc < 4.2) startQuest();
-  else if (dPet < 4.2) petInteract();
-  else toast('走近村長爺爺或墨狐再按互動喔');
+  if (dNpc < 4.5) startBattle(todaySubject());
+  else if (dPet < 4.5) petInteract();
+  else startAdventure(todaySubject().id);
 };
 
 // ---------- 主迴圈 ----------
@@ -222,58 +479,77 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
-addEventListener('resize', resize); resize(); refreshHud();
+addEventListener('resize', resize); resize();
+renderSubjectRow(); showHome();
 
 const clock = new THREE.Clock();
 let fpsCount = 0, fpsTime = 0, petState = 'idle', saveTimer = 0;
-const moveVec = new THREE.Vector3(), camTarget = new THREE.Vector3();
+const moveVec = new THREE.Vector3(), camTarget = new THREE.Vector3(), tmpV = new THREE.Vector3();
+
+function movePlayer(dir, speed, dt) {
+  player.group.position.addScaledVector(dir, speed * dt);
+  const p = player.group.position;
+  const dCenter = Math.hypot(p.x, p.z);
+  if (dCenter > base.radius) { p.x *= base.radius / dCenter; p.z *= base.radius / dCenter; }
+  for (const c of base.colliders) {
+    const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
+    if (d < c.r && d > .001) { p.x = c.x + dx / d * c.r; p.z = c.z + dz / d * c.r; }
+  }
+  const targetRot = Math.atan2(dir.x, dir.z);
+  let diff = targetRot - player.group.rotation.y;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  player.group.rotation.y += diff * Math.min(1, dt * 12);
+}
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), .05);
+  const dt = Math.min(clock.getDelta(), .05) * (AUTOTEST ? 4 : 1);
   const t = clock.elapsedTime;
-
-  // 輸入方向（相對鏡頭）
-  let ix = joy.x, iz = joy.y;
-  if (keys['a'] || keys['arrowleft']) ix -= 1;
-  if (keys['d'] || keys['arrowright']) ix += 1;
-  if (keys['w'] || keys['arrowup']) iz -= 1;
-  if (keys['s'] || keys['arrowdown']) iz += 1;
-  const mag = Math.min(1, Math.hypot(ix, iz));
-  const running = mag > .82 || keys['shift'];
   let state = 'idle';
-  if (mag > .12) {
-    const angle = Math.atan2(-ix, -iz) + camYaw;
-    moveVec.set(Math.sin(angle), 0, Math.cos(angle));
-    const speed = (running ? 7.2 : 3.8) * mag;
-    player.group.position.addScaledVector(moveVec, speed * dt);
-    // 島嶼邊界與碰撞
-    const p = player.group.position;
-    const dCenter = Math.hypot(p.x, p.z);
-    if (dCenter > base.radius) { p.x *= base.radius / dCenter; p.z *= base.radius / dCenter; }
-    for (const c of base.colliders) {
-      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
-      if (d < c.r && d > .001) { p.x = c.x + dx / d * c.r; p.z = c.z + dz / d * c.r; }
+
+  if (nav) {
+    // 自動導航：沿路徑點真移動，抵達判定後觸發任務
+    const target = nav.points[nav.i];
+    tmpV.copy(target).sub(player.group.position); tmpV.y = 0;
+    const dist = tmpV.length();
+    if (dist < .45) {
+      nav.i++;
+      if (nav.i >= nav.points.length) {
+        const cb = nav.onArrive;
+        cancelNav();
+        bubble('墨狐：到了！任務開始！');
+        cb();
+      }
+    } else {
+      movePlayer(tmpV.normalize(), 4.6, dt);
+      state = 'run';
     }
-    const targetRot = Math.atan2(moveVec.x, moveVec.z);
-    let diff = targetRot - player.group.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    player.group.rotation.y += diff * Math.min(1, dt * 12);
-    state = running ? 'run' : 'walk';
+  } else if (save.settings.mode === 'free' && screen === 'world') {
+    let ix = joy.x, iz = joy.y;
+    if (keys['a'] || keys['arrowleft']) ix -= 1;
+    if (keys['d'] || keys['arrowright']) ix += 1;
+    if (keys['w'] || keys['arrowup']) iz -= 1;
+    if (keys['s'] || keys['arrowdown']) iz += 1;
+    const mag = Math.min(1, Math.hypot(ix, iz));
+    const running = mag > .82 || keys['shift'];
+    if (mag > .12) {
+      const angle = Math.atan2(-ix, -iz) + camYaw;
+      moveVec.set(Math.sin(angle), 0, Math.cos(angle));
+      movePlayer(moveVec, (running ? 7.2 : 3.8) * mag, dt);
+      state = running ? 'run' : 'walk';
+    }
   }
   player.setAnim(state, t);
 
   // 墨狐跟隨
   const follow = new THREE.Vector3(
-    player.group.position.x - Math.sin(player.group.rotation.y) * 1.7 + Math.cos(player.group.rotation.y) * .8,
-    0,
+    player.group.position.x - Math.sin(player.group.rotation.y) * 1.7 + Math.cos(player.group.rotation.y) * .8, 0,
     player.group.position.z - Math.cos(player.group.rotation.y) * 1.7 - Math.sin(player.group.rotation.y) * .8);
   const toPet = follow.clone().sub(mohu.group.position); toPet.y = 0;
   const petDist = toPet.length();
   if (petDist > .35) {
-    const sp = Math.min(petDist * 3.2, 8.5);
-    mohu.group.position.addScaledVector(toPet.normalize(), sp * dt);
+    mohu.group.position.addScaledVector(toPet.normalize(), Math.min(petDist * 3.2, 9) * dt);
     mohu.group.rotation.y = Math.atan2(toPet.x, toPet.z);
     petState = 'move';
   } else petState = 'idle';
@@ -282,19 +558,36 @@ function animate() {
   npc.setAnim('idle', t);
   npc.mark.position.y = 2.35 + Math.sin(t * 3) * .14;
   npc.mark.rotation.y = t * 2.4;
+  if (monster.visible) monster.position.y = Math.abs(Math.sin(t * 4)) * .16;
   for (const a of base.animated) a.fn(t);
+  pathGroup.children.forEach((d, i) => { d.position.y = .22 + Math.sin(t * 5 - i * .7) * .09; });
 
-  // 第三人稱攝影機
-  const dist = 10.5;
-  camTarget.copy(player.group.position).add(new THREE.Vector3(0, 1.7, 0));
+  if (skillAnim) {
+    skillAnim.t += dt * 2.6;
+    skillBall.position.lerpVectors(skillAnim.from, skillAnim.to, Math.min(1, skillAnim.t));
+    skillBall.position.y += Math.sin(Math.min(1, skillAnim.t) * Math.PI) * .7;
+    if (skillAnim.t >= 1) { skillAnim = null; skillBall.visible = false; }
+  }
+
+  // NPC 頭頂標籤投影
+  if (screen === 'world') {
+    tmpV.copy(npc.group.position).add(new THREE.Vector3(0, 3.1, 0)).project(camera);
+    const tag = $('npcTag');
+    tag.style.left = `${Math.max(95, Math.min(innerWidth - 95, (tmpV.x * .5 + .5) * innerWidth))}px`;
+    tag.style.top = `${(-tmpV.y * .5 + .5) * innerHeight}px`;
+    tag.style.display = tmpV.z < 1 ? '' : 'none';
+  }
+
+  const dist = screen === 'home' ? 15 : innerWidth < innerHeight ? 12.5 : 10.5;
+  const pitch = screen === 'home' ? .52 : camPitch;
+  camTarget.copy(player.group.position).add(new THREE.Vector3(0, screen === 'home' ? -2.2 : 1.7, 0));
   const desired = new THREE.Vector3(
-    camTarget.x - Math.sin(camYaw) * Math.cos(camPitch) * dist,
-    camTarget.y + Math.sin(camPitch) * dist,
-    camTarget.z - Math.cos(camYaw) * Math.cos(camPitch) * dist);
+    camTarget.x - Math.sin(camYaw) * Math.cos(pitch) * dist,
+    camTarget.y + Math.sin(pitch) * dist,
+    camTarget.z - Math.cos(camYaw) * Math.cos(pitch) * dist);
   camera.position.lerp(desired, Math.min(1, dt * 5));
   camera.lookAt(camTarget);
 
-  // FPS 監測 + 自動存檔
   fpsCount++; fpsTime += dt;
   if (fpsTime >= .5) { $('fps').textContent = `FPS ${Math.round(fpsCount / fpsTime)}`; fpsCount = 0; fpsTime = 0; }
   saveTimer += dt;
@@ -304,10 +597,50 @@ function animate() {
 }
 animate();
 
-// PWA：加入主畫面（Service Worker 快取殼層）
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !AUTOTEST) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-// 供自動化測試驗證移動邏輯
-window.__odyssey = { player, mohu, save, startQuest, petInteract, THREE };
+// 自動化測試掛鉤：?autotest=1 依序點開始→自動導航抵達→答題→獎勵存檔，結果寫入 DOM
+window.__odyssey = { player, mohu, save, startAdventure, showSubjects, showHome, navigateTo, findPath, SUBJECTS, THREE,
+  get navActive() { return !!nav; }, get screen() { return screen; } };
+if (AUTOTEST) {
+  localStorage.removeItem('island-odyssey-save');
+  const steps = [];
+  setTimeout(() => {
+    steps.push('home:' + screen);
+    $('btnStartToday').click(); steps.push('clicked-start');
+    const iv = setInterval(() => {
+      const panelOpen = !$('panel').classList.contains('hidden');
+      if (panelOpen && $('qStart')) { steps.push('arrived-panel-open'); clearInterval(iv); answerAll(); }
+    }, 120);
+    setTimeout(() => { if (!document.body.dataset.battleDone) finishTest(steps, 'timeout'); }, 25000);
+  }, 600);
+  function answerAll() {
+    const iv = setInterval(() => {
+      const opts = document.querySelectorAll('#opts .opt');
+      if (document.body.dataset.battleDone) {
+        clearInterval(iv);
+        steps.push('battle-done:' + document.body.dataset.battleDone);
+        const stored = JSON.parse(localStorage.getItem('island-odyssey-save') || '{}');
+        steps.push('saved-coins:' + (stored.player?.coins ?? -1));
+        steps.push('saved-food:' + (stored.player?.food ?? -1));
+        steps.push('quest:' + (stored.quests?.chinese01 ?? 'none'));
+        finishTest(steps, 'ok');
+        return;
+      }
+      if (opts.length) {
+        // 依題目找正確答案文字
+        const qText = document.querySelector('#panelContent p b')?.textContent || '';
+        const subj = SUBJECTS.flatMap(s => s.questions).find(q => qText.includes(q.q.slice(0, 6)));
+        const correct = subj ? subj.options[subj.answer] : null;
+        const btn = [...opts].find(o => o.textContent === correct) || opts[0];
+        btn.click();
+      }
+    }, 220);
+  }
+  function finishTest(steps, status) {
+    document.body.dataset.testResult = status + '|' + steps.join('|');
+    document.title = 'AUTOTEST ' + document.body.dataset.testResult;
+  }
+}

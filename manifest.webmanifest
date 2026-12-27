@@ -1,1 +1,1 @@
-{"background_color":"#7ec8e3","display":"standalone","icons":[{"purpose":"any","sizes":"any","src":"public/icon.svg","type":"image/svg+xml"}],"name":"學習島大冒險 2.0 ISLAND ODYSSEY","orientation":"landscape","short_name":"學習島大冒險","start_url":"./index.html","theme_color":"#7ec8e3"}
+{"background_color": "#7ec8e3", "display": "standalone", "icons": [{"purpose": "any", "sizes": "any", "src": "public/icon.svg", "type": "image/svg+xml"}], "name": "學習島大冒險 3.0 ISLAND ODYSSEY", "orientation": "portrait", "short_name": "學習島大冒險", "start_url": "./index.html", "theme_color": "#7ec8e3"}

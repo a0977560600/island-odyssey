@@ -1,1 +1,12 @@
-{"description":"學習島大冒險 2.0 ISLAND ODYSSEY — free/open-source 3D RPG learning game prototype (Three.js)","license":"MIT","name":"island-odyssey","private":true,"scripts":{"start":"python3 -m http.server 8765","test":"node --check src/main.js && node --check src/core/save.js && echo OK"},"type":"module","version":"0.1.0"}
+{
+  "description": "學習島大冒險 3.0 ISLAND ODYSSEY — free/open-source 3D RPG learning game prototype (Three.js)",
+  "license": "MIT",
+  "name": "island-odyssey",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8765",
+    "test": "node --check src/main.js && node --check src/core/save.js && echo OK"
+  },
+  "type": "module",
+  "version": "0.3.0"
+}

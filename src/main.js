@@ -155,8 +155,8 @@ function toast(msg) {
 }
 function bubble(msg) { $('petBubble').textContent = msg; }
 function persist() { storeSave(save); refreshHud(); renderSubjectRow(); }
-function openPanel(html) { $('panelContent').innerHTML = html; $('panel').classList.remove('hidden'); }
-function closePanel() { $('panel').classList.add('hidden'); monster.visible = false; }
+function openPanel(html) { $('panelContent').innerHTML = html; $('panel').classList.remove('hidden'); updateWorldControls(); }
+function closePanel() { $('panel').classList.add('hidden'); monster.visible = false; updateWorldControls(); }
 $('panelClose').onclick = closePanel;
 $('panel').addEventListener('click', e => { if (e.target === $('panel')) closePanel(); });
 
@@ -168,6 +168,7 @@ function showHome() {
   $('subjectScreen').classList.add('hidden');
   $('npcTag').classList.add('hidden');
   applyMode();
+  updateWorldControls();
   refreshHud();
   bubble('墨狐：點「開始今日冒險」，我帶你去！');
 }
@@ -175,6 +176,7 @@ function showSubjects() {
   screen = 'subjects';
   $('homeScreen').classList.add('hidden');
   $('subjectScreen').classList.remove('hidden');
+  updateWorldControls();
   renderSubjectCards();
 }
 function showWorld() {
@@ -182,6 +184,7 @@ function showWorld() {
   $('homeScreen').classList.add('hidden');
   $('subjectScreen').classList.add('hidden');
   $('npcTag').classList.remove('hidden');
+  updateWorldControls();
 }
 function renderSubjectRow() {
   $('subjectRow').innerHTML = SUBJECTS.map(s =>
@@ -206,19 +209,36 @@ $('btnAllSubjects').onclick = showSubjects;
 $('btnHome').onclick = () => { cancelNav(); closePanel(); showHome(); };
 
 // 模式切換（預設自動冒險）
+// 搖桿修復：只要在 3D 場景（world）且沒有面板開啟，左下搖桿永遠顯示，
+// 自動冒險模式也能隨時手動移動（會中斷自動導航並切自由探索）。
+function updateWorldControls() {
+  const panelOpen = !$('panel').classList.contains('hidden');
+  const show = screen === 'world' && !panelOpen;
+  $('joystick').classList.toggle('hidden', !show);
+  $('btnInteract').classList.toggle('hidden', !show);
+  $('btnModeToggle').classList.toggle('hidden', !show);
+  $('hint').classList.toggle('hidden', !show);
+  const free = save.settings.mode === 'free';
+  $('btnModeToggle').textContent = free ? '🧭 自由探索' : '🤖 自動冒險';
+  $('btnModeToggle').classList.toggle('free', free);
+}
 function applyMode() {
   const free = save.settings.mode === 'free';
   $('modeAuto').classList.toggle('active', !free);
   $('modeFree').classList.toggle('active', free);
-  const showJoy = free && screen !== 'subjects';
-  $('joystick').classList.toggle('hidden', !showJoy);
-  $('btnInteract').classList.toggle('hidden', !showJoy);
-  $('hint').classList.toggle('hidden', !showJoy);
-  if (free && screen === 'home') $('homeScreen').classList.add('hidden');
-  if (!free && screen === 'home') $('homeScreen').classList.remove('hidden');
+  updateWorldControls();
 }
-$('modeAuto').onclick = () => { save.settings.mode = 'auto'; persist(); applyMode(); bubble('墨狐：自動冒險模式，點任務我帶你去！'); };
-$('modeFree').onclick = () => { save.settings.mode = 'free'; persist(); showWorld(); applyMode(); bubble('墨狐：自由探索模式，用搖桿走走看，點村長爺爺也能自動前往！'); };
+function setMode(mode) {
+  save.settings.mode = mode;
+  if (mode === 'free') cancelNav();
+  persist(); applyMode();
+}
+$('modeAuto').onclick = () => { setMode('auto'); bubble('墨狐：自動冒險模式，點任務我帶你去！想自己走也可以推搖桿喔。'); };
+$('modeFree').onclick = () => { setMode('free'); showWorld(); applyMode(); bubble('墨狐：自由探索模式，用左下搖桿走走看，推到底會跑步！'); };
+$('btnModeToggle').onclick = () => {
+  if (save.settings.mode === 'free') { setMode('auto'); bubble('墨狐：自動冒險模式，點任務或村長爺爺，我帶你去！'); }
+  else { setMode('free'); bubble('墨狐：自由探索模式，用左下搖桿自己走，推到底跑步！'); }
+};
 
 // 首頁四功能
 document.querySelectorAll('[data-func]').forEach(b => b.onclick = () => {
@@ -508,6 +528,15 @@ function animate() {
   const t = clock.elapsedTime;
   let state = 'idle';
 
+  // 手動輸入（搖桿/鍵盤）優先：中斷自動導航，切自由探索
+  const manualMag = Math.hypot(joy.x, joy.y);
+  const manualKeys = keys['a'] || keys['d'] || keys['w'] || keys['s'] ||
+    keys['arrowleft'] || keys['arrowright'] || keys['arrowup'] || keys['arrowdown'];
+  if (screen === 'world' && $('panel').classList.contains('hidden') && (manualMag > .18 || manualKeys)) {
+    if (nav) { cancelNav(); bubble('墨狐：好，你自己走！我跟著你。'); }
+    if (save.settings.mode !== 'free') { save.settings.mode = 'free'; persist(); applyMode(); }
+  }
+
   if (nav) {
     // 自動導航：沿路徑點真移動，抵達判定後觸發任務
     const target = nav.points[nav.i];
@@ -525,7 +554,7 @@ function animate() {
       movePlayer(tmpV.normalize(), 4.6, dt);
       state = 'run';
     }
-  } else if (save.settings.mode === 'free' && screen === 'world') {
+  } else if (screen === 'world' && $('panel').classList.contains('hidden')) {
     let ix = joy.x, iz = joy.y;
     if (keys['a'] || keys['arrowleft']) ix -= 1;
     if (keys['d'] || keys['arrowright']) ix += 1;

@@ -17,7 +17,7 @@ export function createJoystick(el, stick) {
     pointerId = null; state.x = state.y = state.magnitude = 0; state.active = false;
     stick.style.transform = 'translate(-50%,-50%)';
   }
-  el.addEventListener('pointerdown', e => { pointerId = e.pointerId; state.active = true; el.setPointerCapture(e.pointerId); update(e); });
+  el.addEventListener('pointerdown', e => { pointerId = e.pointerId; state.active = true; try { el.setPointerCapture(e.pointerId); } catch { /* 部分裝置不支援時忽略 */ } update(e); });
   el.addEventListener('pointermove', e => { if (e.pointerId === pointerId) update(e); });
   el.addEventListener('pointerup', reset);
   el.addEventListener('pointercancel', reset);
